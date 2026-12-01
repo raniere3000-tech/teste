@@ -130,7 +130,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <header class="topo">
   <div class="l1">
     <div class="tit">
-      <div class="selo">ÁGUAS DO RIO • RELATÓRIO EXECUTIVO <span class="versao" id="selo">v24</span></div>
+      <div class="selo">ÁGUAS DO RIO • RELATÓRIO EXECUTIVO <span class="versao" id="selo">v25</span></div>
       <h1 id="titulo">Produtividade · Execução de Esgoto</h1>
       <div class="status" id="status">Conecte a pasta com as planilhas.</div>
     </div>
@@ -170,7 +170,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v24-20261124";
+const VERSAO_SITE = "v25-20261201";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -311,11 +311,16 @@ const grupo = (r) => SEL[norm(r)] || "nc";
 const GN = { eng: "Engenharia", srv: "Serviços", nc: "Não classificado" };
 function monta(ultima) {
   const base = new Map(); const todas = []; const vistos = new Map(); let dup = 0;
+  const stExec = new Set(RG().status.map(norm));
+  const peso = (r) => [stExec.has(norm(r.s)) ? 1 : 0, r.tc ? 1 : 0, r._mod || 0];
+  const melhor = (a, b) => { const x = peso(a), y = peso(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? a : b; return a; };
   for (const a of ultima.arquivos) {
     if (a.tipo === "base") for (const r of a.registros) base.set(r.m, r);
     if (a.tipo === "os") for (const r of a.registros) {
+      r._arq = a.arquivo; r._mod = a.modificado || 0;
       const k = r.id ? "id:" + r.id : [r.r, r.m, r.d, r.s].join("|");
-      if (vistos.has(k)) { dup++; const i = vistos.get(k); if (r.tc && !todas[i].tc) todas[i] = r; continue; }   // Till compartilhado prevalece
+      // mesma OS em mais de um arquivo: fica a executada; depois a do Till; depois a do arquivo mais novo
+      if (vistos.has(k)) { dup++; const i = vistos.get(k); const fica = melhor(todas[i], r); (fica === r ? todas[i] : r)._descartada = true; todas[i] = fica; continue; }
       vistos.set(k, todas.length); todas.push(r);
     }
   }
@@ -490,7 +495,7 @@ const resumo = (L, TC = []) => { const ex = L.filter((r) => r.e), im = ex.filter
 function situacaoRuas() {
   // matrícula feita = engenharia marcada na base OU OS executada com implantação (todo o período)
   const feito = new Map();
-  for (const r of D.os) if (r.e && r.i && r.m) { const g = grupo(r.r); if (!feito.has(r.m) || g === "eng") feito.set(r.m, g === "eng" ? "eng" : "srv"); }
+  for (const r of [...D.os, ...(D.tc || [])]) if (r.e && (r.i || r.tc) && r.m) { const g = grupo(r.r); if (!feito.has(r.m) || g === "eng") feito.set(r.m, g === "eng" ? "eng" : "srv"); }
   const R = new Map();
   for (const b of baseFiltrada()) {
     const k = b.rua + "|" + (b.c || ""); const o = R.get(k) || { rua: b.rua, bairro: b.b, cid: b.c, L: [], ind: 0, pad: 0, engB: [], engO: [], srv: [], falta: [] };
@@ -708,6 +713,7 @@ function abaDados() {
     <tr><td>Ligações na base</td><td class="n">${num(D.base.size)}</td></tr><tr><td>Ligações marcadas em "Engenharia execução"</td><td class="n">${num([...D.base.values()].filter((b) => b.eng).length)}</td></tr>
     ${Object.entries(CLS()).map(([k, l]) => `<tr><td>Base · ${esc(l)}</td><td class="n">${num([...D.base.values()].filter((b) => b.f === k).length)}</td></tr>`).join("")}
     <tr><td>Status encontrados</td><td>${[...new Set(D.os.map((r) => r.s))].map(esc).join(" · ")}</td></tr></tbody></table>` : "Sem dados."}</div></details>
+  <details id="detConsulta"><summary>Consultar matrícula</summary><div><div class="card-h"><input class="busca" id="qMat" placeholder="Digite a matrícula (ex.: 103487104)" style="min-width:260px"><button class="btn pri" id="btnMat">Consultar</button></div><div id="resMat"></div></div></details>
   <details><summary>Bases carregadas (${arqs.length})</summary><div><table><thead><tr><th>Arquivo</th><th>Uso</th><th class="n">Linhas</th><th class="n">Usadas</th><th>Modificado</th><th>Motivo / observação</th></tr></thead><tbody>${arqs.map((a) => `<tr><td>${esc(a.arquivo)}</td><td>${a.tipo === "os" ? '<span class="tag ok">OS executadas</span>' : a.tipo === "base" ? '<span class="tag ok">Base de ligações</span>' : '<span class="tag at">não usado</span>'}</td><td class="n">${num(a.linhas)}</td><td class="n">${num(a.registros?.length)}</td><td>${a.modificado ? new Date(a.modificado).toLocaleDateString("pt-BR") : ""}</td><td>${esc(a.motivo || [a.info?.til_compartilhado ? `${num(a.info.til_compartilhado)} OS de Till compartilhado` : "", a.info?.fora_do_codigo ? `${num(a.info.fora_do_codigo)} linhas de outros códigos ignoradas` : ""].filter(Boolean).join(" · "))}</td></tr>`).join("") || '<tr><td colspan="6">Nenhum arquivo.</td></tr>'}</tbody></table></div></details>
   <details ${nc.length ? "open" : ""}><summary>Recursos · Engenharia × Serviços (${recs.length})</summary><div>
     <div class="card-h"><input class="busca" id="qRec" placeholder="Buscar recurso…" value="${esc(BUSCA_REC)}"><div class="dir"><button class="btn" data-all="eng">Filtrados → Engenharia</button><button class="btn" data-all="srv">Filtrados → Serviços</button><button class="btn" data-all="">Filtrados → sem grupo</button></div></div>
@@ -758,7 +764,35 @@ function ligaRegras() {
   $("rgPadrao").onclick = () => { AJ = {}; try { localStorage.removeItem("regrasPainel"); } catch (e) {} reaplica(); toast("Regras padrão restauradas."); };
 }
 function reaplica() { if (D) aplicaRegras(D.os, D.base); desenha(); }
+function consultaMatricula(txt) {
+  const m = String(txt).replace(/\D/g, "").replace(/^0+/, ""); if (!m) return "<p>Digite uma matrícula.</p>";
+  const todas = [];
+  for (const a of D.arquivos) if (a.tipo === "os") for (const r of a.registros) if (r.m === m) todas.push({ ...r, _arq: a.arquivo });
+  const usadas = [...D.os, ...(D.tc || [])].filter((r) => r.m === m);
+  const b = D.base.get(m);
+  const motivo = (r) => {
+    const u = usadas.find((x) => (x.id && x.id === r.id && x._arq === r._arq) || x === r);
+    const ok = usadas.some((x) => x.id === r.id && x._arq === r._arq);
+    if (!ok) return '<span class="tag at">descartada</span> mesma OS em outro arquivo (ficou a versão executada/mais nova)';
+    const x = usadas.find((y) => y.id === r.id && y._arq === r._arq), g = grupo(x.r), fora = [];
+    if (!x.tc && !x.v) fora.push(`status "${esc(x.s)}" não é visita`);
+    if (!x.e) fora.push(`status "${esc(x.s)}" não é executada`);
+    if (g === "nc") fora.push(`recurso ${esc(x.r)} sem grupo (Dados → Recursos)`);
+    if (F.mes.size && !F.mes.has(x.mes)) fora.push("fora do filtro de Mês");
+    if (F.dia.size && !F.dia.has(x.d)) fora.push("fora do filtro de Data");
+    if (!cidOk(x.c || x.B?.c)) fora.push("fora do filtro de Cidade");
+    if (!b) fora.push("matrícula não está na base (não aparece em Logradouros)");
+    return (fora.length ? '<span class="tag at">atenção</span> ' + fora.join("; ") : '<span class="tag ok">considerada</span>') + (x.tc ? ' <span class="tag info">Till compartilhado</span>' : "");
+  };
+  const ruas = b ? situacaoRuas().find((r) => r.L.includes(b)) : null;
+  const sitRua = ruas ? situacaoLig(ruas, b) : (b ? "fora dos filtros de Cidade/Tipo" : "—");
+  return `<table><tbody><tr><td>Base de ligações</td><td>${b ? `${esc(b.rua)} · ${esc(b.b)} · ${esc(b.c)} · ${esc(b.fr)} · SUB ${esc(b.sub ?? "")} · SIT_LIG ${esc(b.sit)}` : '<span class="tag at">não encontrada na base</span>'}</td></tr>
+    <tr><td>Situação na rua (Logradouros)</td><td><b>${esc(sitRua)}</b></td></tr></tbody></table>
+    <h4 style="margin:10px 0 4px;color:#394D73">OS encontradas (${todas.length})</h4>
+    ${todas.length ? `<table><thead><tr><th>Nº da OS</th><th>Arquivo</th><th>Recurso</th><th>Grupo</th><th>Data</th><th>Status</th><th>Implantação</th><th>Resultado</th></tr></thead><tbody>${todas.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r._arq)}</td><td>${esc(r.r)}</td><td>${GN[grupo(r.r)]}</td><td>${dataBR(r.d)}</td><td>${esc(r.s)}</td><td>${r.i || r.tc ? "Sim" : "Não"}</td><td style="white-space:normal">${motivo(r)}</td></tr>`).join("")}</tbody></table>` : "<p>Nenhuma OS de sondagem ou Till com esta matrícula nas planilhas lidas. Se ela existe na planilha, confira se o Código/Descrição contém SONDAGEM DE REDE DE ESGOTO.</p>"}`;
+}
 function ligaDados() {
+  const bm = $("btnMat"); if (bm) { const go = () => { $("resMat").innerHTML = D ? consultaMatricula($("qMat").value) : "<p>Conecte a pasta primeiro.</p>"; }; bm.onclick = go; $("qMat").onkeydown = (e) => e.key === "Enter" && go(); }
   ligaRegras();
   const cp = $("copiaImg"); if (cp) cp.onclick = copiaImagem;
   const q = $("qRec"); if (q) { const ap = () => { BUSCA_REC = q.value; const t = norm(q.value); document.querySelectorAll("#tRec tr[data-k]").forEach((tr) => tr.hidden = !tr.dataset.k.includes(t)); }; q.oninput = ap; ap(); }
