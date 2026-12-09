@@ -1,5 +1,5 @@
 {
-  "versao_leitura": 3,
+  "versao_leitura": 4,
   "prefixo_bases_geradas": "painel_esgoto_",
   "meta_produtividade": 0.7,
   "os": {
@@ -48,6 +48,14 @@
     ],
     "til_compartilhado_codigo_contem": [
       "COMPARTILHADO"
+    ],
+    "abas_til_compartilhado": [
+      "TIL COMPARTILHADO",
+      "TILL COMPARTILHADO"
+    ],
+    "abas_til_existente": [
+      "TIL EXISTENTE",
+      "TILL EXISTENTE"
     ]
   },
   "base": {
