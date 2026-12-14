@@ -146,6 +146,40 @@ def _base(df):
     return regs, {"colunas_ausentes": faltando}
 
 
+def _valor(v):
+    t = str(v).strip().replace("R$", "").replace(" ", "")
+    if not t or t.lower() == "nan":
+        return 0.0
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return 0.0
+
+
+def _fat(df):
+    R = REGRAS["fat"]
+    C = {k: _col(df, v) for k, v in R["colunas"].items()}
+    g = lambda row, k: str(row[C[k]]).strip() if C[k] and str(row[C[k]]).strip().lower() != "nan" else ""
+    alvo = norm(R.get("rubrica_contem", ""))
+    regs, fora = [], 0
+    for _, row in df.iterrows():
+        m = chave_mat(g(row, "matricula"))
+        if not m:
+            continue
+        rub = g(row, "rubrica")
+        if alvo and alvo not in norm(rub):
+            fora += 1
+            continue
+        regs.append({"m": m, "cl": g(row, "cliente"), "cat": g(row, "categoria"), "rua": g(row, "logradouro"),
+                     "nr": g(row, "porta"), "b": g(row, "bairro"), "c": g(row, "localidade"), "en": g(row, "endereco"),
+                     "gr": g(row, "grupo"), "rt": g(row, "rota"), "rub": rub, "val": _valor(row[C["valor"]]) if C["valor"] else 0.0,
+                     "ref": g(row, "referencia"), "venc": _data_iso(row[C["vencimento"]]) if C["vencimento"] else "", "sit": g(row, "situacao")})
+    faltando = [R["colunas"][k] for k, v in C.items() if v is None]
+    return regs, {"colunas_ausentes": faltando, "fora_da_rubrica": fora}
+
+
 def le_arquivo(caminho, nome):
     """Retorna dict: tipo ('os' | 'base' | 'nao_usado'), registros, linhas, info, motivo."""
     base_nome = norm(os.path.basename(nome))
@@ -177,20 +211,20 @@ def le_arquivo(caminho, nome):
                 "info": {"aba": ", ".join(a for a, _ in abas_til), "til_compartilhado": sum(1 for x in regs if x["tc"]),
                          "til_existente": sum(1 for x in regs if x["te"]), "abas": infos, "colunas_ausentes": []}}
     # tenta pelas colunas; o nome do arquivo decide a ordem de tentativa
-    ordem = ["os", "base"]
+    ordem = ["fat", "os", "base"]
     if any(norm(p) in base_nome for p in REGRAS["base"]["reconhece_nome"]) and not any(
             norm(p) in base_nome for p in REGRAS["os"]["reconhece_nome"]):
-        ordem = ["base", "os"]
+        ordem = ["fat", "base", "os"]
     for aba, bruto in abas:
         for tipo in ordem:
             i = _acha_cabecalho(bruto, REGRAS[tipo]["colunas_obrigatorias"])
             if i is None:
                 continue
             df = _monta(bruto, i)
-            regs, info = _os(df, "tc" if tc_arquivo else "") if tipo == "os" else _base(df)
+            regs, info = _os(df, "tc" if tc_arquivo else "") if tipo == "os" else _fat(df) if tipo == "fat" else _base(df)
             info["aba"] = aba
             return {"arquivo": nome, "tipo": tipo, "registros": regs, "linhas": len(df), "info": info, "motivo": ""}
-    obr = " / ".join(f"{REGRAS[t]['rotulo']}: {', '.join(REGRAS[t]['colunas_obrigatorias'])}" for t in ("os", "base"))
+    obr = " / ".join(f"{REGRAS[t]['rotulo']}: {', '.join(REGRAS[t]['colunas_obrigatorias'])}" for t in ("os", "base", "fat"))
     return {"arquivo": nome, "tipo": "nao_usado", "registros": [], "linhas": 0,
             "motivo": f"cabeçalho não reconhecido (procuro {obr})"}
 

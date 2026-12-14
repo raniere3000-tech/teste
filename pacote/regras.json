@@ -1,5 +1,5 @@
 {
-  "versao_leitura": 4,
+  "versao_leitura": 5,
   "prefixo_bases_geradas": "painel_esgoto_",
   "meta_produtividade": 0.7,
   "os": {
@@ -97,5 +97,34 @@
     "IND": "Fat. indireto esgoto (só água)",
     "PAD": "Padronização (água + esgoto)",
     "SEM": "Sem informação"
+  },
+  "fat": {
+    "rotulo": "Faturamento (rubricas)",
+    "reconhece_nome": [
+      "fatur",
+      "rubrica"
+    ],
+    "colunas_obrigatorias": [
+      "N. da Ligacao",
+      "Rubrica"
+    ],
+    "colunas": {
+      "matricula": "N. da Ligacao",
+      "cliente": "Nome Cliente",
+      "categoria": "Categoria",
+      "logradouro": "Nome Logradouro",
+      "porta": "Numero da Porta",
+      "bairro": "Nome do Bairro",
+      "localidade": "Nome da Localidade",
+      "endereco": "Endereco Ligacao",
+      "grupo": "Grupo",
+      "rota": "Rota",
+      "rubrica": "Rubrica",
+      "valor": "Valor Parcela",
+      "referencia": "Referencia de Leitura",
+      "vencimento": "Data de Vencimento",
+      "situacao": "Situacao Ligacao"
+    },
+    "rubrica_contem": ""
   }
 }
