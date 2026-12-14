@@ -26,17 +26,34 @@ def chave_mat(v):
     return s
 
 
+def _le_csv(caminho):
+    """CSV/TXT tolerante: escolhe o separador (; tab , |) que dá mais colunas no cabeçalho
+    e aceita linhas com quantidade diferente de campos (título antes do cabeçalho, vírgula decimal etc.)."""
+    import csv
+    bruto = open(caminho, "rb").read()
+    for enc in ("utf-8-sig", "latin-1"):
+        try:
+            txt = bruto.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    linhas = txt.splitlines()
+    amostra = linhas[:30]
+    def largura(sep):
+        rows = list(csv.reader(amostra, delimiter=sep))
+        return max((len(r) for r in rows), default=0)
+    sep = max([";", "\t", ",", "|"], key=largura)
+    rows = list(csv.reader(linhas, delimiter=sep))
+    n = max((len(r) for r in rows), default=0)
+    rows = [r + [""] * (n - len(r)) for r in rows if any(c.strip() for c in r)]
+    return pd.DataFrame(rows, dtype=str)
+
+
 def _brutas(caminho):
     """Devolve [(nome_aba, DataFrame sem cabeçalho)]."""
     ext = caminho.lower().rsplit(".", 1)[-1]
-    if ext == "csv":
-        for enc in ("utf-8-sig", "latin-1"):
-            try:
-                df = pd.read_csv(caminho, header=None, dtype=str, sep=None, engine="python", encoding=enc)
-                return [("csv", df)]
-            except UnicodeDecodeError:
-                continue
-        raise ValueError("não foi possível decodificar o CSV")
+    if ext in ("csv", "txt"):
+        return [("csv", _le_csv(caminho))]
     motor = "xlrd" if ext == "xls" else "openpyxl"
     abas = pd.read_excel(caminho, sheet_name=None, header=None, dtype=str, engine=motor)
     return list(abas.items())
