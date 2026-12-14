@@ -172,7 +172,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v29-20261214";
+const VERSAO_SITE = "v30-20261214";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv|txt)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -488,6 +488,12 @@ const moeda = (v) => (v || 0).toLocaleString("pt-BR", { style: "currency", curre
 function ligExec() {
   const m = new Map();
   for (const r of [...osFiltradas().filter((r) => r.e), ...tcFiltrados()]) { if (!r.m || (grupo(r.r) === "nc" && !F.nc)) continue; if (!m.has(r.m)) m.set(r.m, r); }
+  const social = (r) => /SOCIAL/i.test([r.B?.sub, r.B?.cat, ...(D.fat.get(r.m) || []).map((f) => f.cat)].join(" "));
+  FATREM = { pad: 0, soc: 0 };
+  for (const [k, r] of m) {
+    if (FATOP.pad && r.B?.f === "PAD") { m.delete(k); FATREM.pad++; continue; }
+    if (FATOP.soc && social(r)) { m.delete(k); FATREM.soc++; }
+  }
   return [...m.values()].map((r) => { const F_ = D.fat.get(r.m) || []; return { r, F: F_, ok: F_.length > 0, val: F_.reduce((s, x) => s + x.val, 0) }; });
 }
 const tipoLig = (r) => r.te ? "Til existente" : r.tc ? "Till compartilhado" : "Sondagem";
@@ -502,7 +508,7 @@ function abaFat() {
   const L = ligExec(), ok = L.filter((x) => x.ok), no = L.filter((x) => !x.ok), val = ok.reduce((s, x) => s + x.val, 0);
   FATL = L;
   const pc = L.length ? ok.length / L.length : 0;
-  let h = `<div class="kpis">${kpi("Ligações executadas", num(L.length), "Finalizada + Till comp. + Til exist.")}${kpi("Já faturadas", num(ok.length), pct(pc))}${kpi("Não faturadas", num(no.length), pct(L.length ? no.length / L.length : 0), no.length > 0)}${kpi("Valor faturado", moeda(val), "soma de Valor Parcela")}${kpi("Matrículas no faturamento", num(D.fat.size), num(nArq) + " arquivo(s)")}</div>`;
+  let h = `<div class="card" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:22px;flex-wrap:wrap;align-items:center"><b>Remover da conta:</b><label><input type="checkbox" data-fatop="pad" ${FATOP.pad ? "checked" : ""}> Padronização (Padron.) — não serão faturadas${FATOP.pad ? ` · ${num(FATREM.pad) === "-" ? 0 : num(FATREM.pad)} removida(s)` : ""}</label><label><input type="checkbox" data-fatop="soc" ${FATOP.soc ? "checked" : ""}> Categoria Social${FATOP.soc ? ` · ${num(FATREM.soc) === "-" ? 0 : num(FATREM.soc)} removida(s)` : ""}</label></div><div class="kpis">${kpi("Ligações executadas", num(L.length), "Finalizada + Till comp. + Til exist.")}${kpi("Já faturadas", num(ok.length), pct(pc))}${kpi("Não faturadas", num(no.length), pct(L.length ? no.length / L.length : 0), no.length > 0)}${kpi("Valor faturado", moeda(val), "soma de Valor Parcela")}${kpi("Matrículas no faturamento", num(D.fat.size), num(nArq) + " arquivo(s)")}</div>`;
   const G = {};
   for (const x of L) { const g = grupo(x.r.r), k = g + "|" + x.r.r; const o = G[k] ||= { g, rec: x.r.r, L: [] }; o.L.push(x); }
   const linha = (nome, gn, A, tot) => { const a = A.filter((x) => x.ok), b = A.filter((x) => !x.ok), p = A.length ? a.length / A.length : 0; return `<tr class="${tot ? "tot" : ""}"><td>${esc(nome)}</td><td>${gn}</td>${lk(A.length, `${nome} · executadas`, () => A.map(linhaFat))}${lk(a.length, `${nome} · faturadas`, () => a.map(linhaFat))}${lk(b.length, `${nome} · não faturadas`, () => b.map(linhaFat))}<td class="n">${moeda(a.reduce((s, x) => s + x.val, 0))}</td><td class="n">${pct(p)}</td><td><div class="bar"><i style="width:${p * 100}%"></i></div></td></tr>`; };
@@ -512,7 +518,9 @@ function abaFat() {
   h += `<div class="card"><div class="card-h"><h2>Não faturadas (${num(no.length)})</h2></div><div class="tw"><table><thead><tr><th>Matrícula</th><th>Cliente</th><th>Recurso</th><th>Tipo</th><th>Data exec.</th><th>Logradouro</th><th>Bairro</th><th>SIT_LIG</th></tr></thead><tbody>${no.slice(0, 2000).map((x) => `<tr><td>${esc(x.r.m)}</td><td>${esc(x.r.B?.cl || x.r.cl || "")}</td><td>${esc(x.r.r)}</td><td>${tipoLig(x.r)}</td><td>${dataBR(x.r.d)}</td><td>${esc(x.r.B?.rua || x.r.en || "")}</td><td>${esc(x.r.B?.b || x.r.b || "")}</td><td>${esc(x.r.B?.sit || "")}</td></tr>`).join("") || '<tr><td colspan="8">Todas as ligações executadas já foram faturadas.</td></tr>'}</tbody></table></div></div>`;
   return h;
 }
-let FATL = [];
+let FATL = [], FATREM = { pad: 0, soc: 0 }, FATOP = { pad: true, soc: true };
+try { Object.assign(FATOP, JSON.parse(localStorage.getItem("fatOp") || "{}")); } catch (e) {}
+document.addEventListener("change", (e) => { const k = e.target.dataset?.fatop; if (!k) return; FATOP[k] = e.target.checked; try { localStorage.setItem("fatOp", JSON.stringify(FATOP)); } catch (er) {} desenha(); });
 document.addEventListener("click", (e) => { if (e.target.id === "csvFatTodos") csvFat(FATL); if (e.target.id === "csvFatNao") csvFat(FATL.filter((x) => !x.ok)); });
 
 /* ================= cálculos ================= */
