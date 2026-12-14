@@ -1,5 +1,5 @@
 {
-  "versao_leitura": 6,
+  "versao_leitura": 7,
   "prefixo_bases_geradas": "painel_esgoto_",
   "meta_produtividade": 0.7,
   "os": {
@@ -125,6 +125,6 @@
       "vencimento": "Data de Vencimento",
       "situacao": "Situacao Ligacao"
     },
-    "rubrica_contem": ""
+    "rubrica_contem": "LIG. ESGOTO 150MM VIDRADO - TERRA - ASFALTO"
   }
 }

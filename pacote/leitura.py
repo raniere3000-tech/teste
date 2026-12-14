@@ -179,14 +179,16 @@ def _fat(df):
     R = REGRAS["fat"]
     C = {k: _col(df, v) for k, v in R["colunas"].items()}
     g = lambda row, k: str(row[C[k]]).strip() if C[k] and str(row[C[k]]).strip().lower() != "nan" else ""
-    alvo = norm(R.get("rubrica_contem", ""))
+    so_letras = lambda t: re.sub(r"[^A-Z0-9]", "", norm(t))
+    alvos = R.get("rubrica_contem", "")
+    alvos = [so_letras(a) for a in (alvos if isinstance(alvos, list) else [alvos]) if so_letras(a)]
     regs, fora = [], 0
     for _, row in df.iterrows():
         m = chave_mat(g(row, "matricula"))
         if not m:
             continue
         rub = g(row, "rubrica")
-        if alvo and alvo not in norm(rub):
+        if alvos and not any(a in so_letras(rub) for a in alvos):
             fora += 1
             continue
         regs.append({"m": m, "cl": g(row, "cliente"), "cat": g(row, "categoria"), "rua": g(row, "logradouro"),
