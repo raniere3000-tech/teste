@@ -122,9 +122,20 @@ input[type=search]{flex:1;min-width:180px}
 .toast.err{background:#9a3412}
 @media (max-width:720px){.irow{grid-template-columns:1fr}.meta{grid-template-columns:auto 1fr}.meta .right{grid-column:1/3;text-align:left;display:flex;gap:8px;align-items:baseline}.meta .body{grid-column:1/3}h1{font-size:19px}.ms>button{min-width:0;width:100%}.ms{flex:1 1 100%}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.versao{margin-top:6px;font-size:12px;color:#c8d6e5}
+.versao summary{cursor:pointer;display:inline-flex;gap:6px;align-items:center;list-style:none}
+.versao summary::-webkit-details-marker{display:none}
+.versao summary b{background:#9fe1e7;color:#102840;border-radius:999px;padding:1px 8px;font-size:11px}
+.versao ul{margin:6px 0 0;padding-left:18px;line-height:1.6}
+.versao li b{color:#fff}
 </style>
 <header class="top"><div class="wrap">
-  <div class="hrow"><div><div class="eyebrow"><a href="./" style="color:inherit;text-decoration:none">← Painéis</a> · Superintendência Interior · Plano de metas 2026</div><h1>Metas 2026 por Cargo</h1></div>
+  <div class="hrow"><div><div class="eyebrow"><a href="./" style="color:inherit;text-decoration:none">← Painéis</a> · Superintendência Interior · Plano de metas 2026</div><h1>Metas 2026 por Cargo</h1>
+  <details class="versao"><summary><b>v3</b> 15/12/2026 · ver histórico de versões</summary><ul>
+    <li><b>v3 · 15/12/2026</b> — ao conectar a pasta, cria uma subpasta para cada indicador e o arquivo LEIA-ME dizendo onde colocar cada arquivo; o detalhe do cargo mostra a pasta de cada indicador.</li>
+    <li><b>v2 · 13/11/2026</b> — salva resultados e evidências em uma pasta conectada do computador.</li>
+    <li><b>v1 · 13/11/2026</b> — primeira versão: metas, pesos e atingimento dos 22 cargos.</li>
+  </ul></details></div>
   <div class="sync" id="sync"><i></i><span>Conectando…</span></div></div>
   <nav class="tabs" role="tablist">
     <button role="tab" id="tab-cargos" aria-selected="true" data-tab="cargos">Por cargo</button>
@@ -317,9 +328,10 @@ async function conectarPasta(nova) {
     const n = await lerPasta(); toast('Pasta conectada: ' + dir.name + (n ? ' · ' + n + ' subpasta(s) criada(s)' : ''));
   } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível conectar a pasta: ' + e.message, true); }
 }
+const VERSAO = 'v3 · 15/12/2026';
 const GUIA = 'LEIA-ME - onde colocar cada arquivo.txt';
 function textoGuia() {
-  const L = ['PLANO DE METAS 2026 - ONDE COLOCAR CADA ARQUIVO', '',
+  const L = ['PLANO DE METAS 2026 - ONDE COLOCAR CADA ARQUIVO', 'Gerado pelo painel ' + VERSAO, '',
     'Cada indicador tem uma subpasta com o proprio nome. Coloque a evidencia (planilha, PDF, print)',
     'na subpasta indicada abaixo. Um indicador usado por varios cargos tem uma pasta so:',
     'o arquivo colocado nela vale para todos esses cargos.', '',
