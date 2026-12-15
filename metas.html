@@ -208,7 +208,7 @@ function renderCargos() {
 }
 function compLine(i, t) {
   const I = IND[i], a = atComp(i, t), v = st.vals[i]?.v;
-  return `<div class="comp"><span>${esc(I.nome)}${I.dir < 0 ? ' <span class="unit">(quanto menor, melhor)</span>' : ''}</span>
+  return `<div class="comp"><span>${esc(I.nome)}${I.dir < 0 ? ' <span class="unit">(quanto menor, melhor)</span>' : ''}${dir ? `<br><span class="unit">Pasta: ${esc(pastaDe(I))}</span>` : ''}</span>
     <span class="num">${nf(v)} / ${nf(t)} <span class="unit">${esc(I.un)}</span> · <b>${pc(a)}</b></span>
     <div class="prog ${a != null && a < .5 ? 'low' : ''}"><i style="width:${Math.min(100, (a || 0) * 100)}%"></i></div></div>`;
 }
@@ -314,10 +314,45 @@ async function conectarPasta(nova) {
     if (nova || !dir) { if (!nova) dir = await idb(s => s.get('pasta')).catch(() => null); if (!dir || nova) dir = await window.showDirectoryPicker({ id: 'metas2026', mode: 'readwrite' }); }
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Sem permissão para usar a pasta.', true); return; }
     idb(s => s.put(dir, 'pasta')).catch(() => {});
-    await lerPasta(); toast('Pasta conectada: ' + dir.name);
+    const n = await lerPasta(); toast('Pasta conectada: ' + dir.name + (n ? ' · ' + n + ' subpasta(s) criada(s)' : ''));
   } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível conectar a pasta: ' + e.message, true); }
 }
+const GUIA = 'LEIA-ME - onde colocar cada arquivo.txt';
+function textoGuia() {
+  const L = ['PLANO DE METAS 2026 - ONDE COLOCAR CADA ARQUIVO', '',
+    'Cada indicador tem uma subpasta com o proprio nome. Coloque a evidencia (planilha, PDF, print)',
+    'na subpasta indicada abaixo. Um indicador usado por varios cargos tem uma pasta so:',
+    'o arquivo colocado nela vale para todos esses cargos.', '',
+    'Nao renomeie as subpastas: o painel encontra os arquivos pelo nome delas.',
+    'O arquivo dados-metas-2026.json guarda os resultados digitados no painel; nao apague.', ''];
+  for (const c of CARGOS) {
+    L.push('', '=== ' + c.nome + (c.pessoa ? ' (' + c.pessoa + ')' : '') + ' ===');
+    for (const m of c.metas) {
+      L.push(m.c + ' - ' + m.t);
+      for (const [i] of m.comps) L.push('    -> pasta: ' + pastaDe(IND[i]));
+    }
+  }
+  L.push('', '', '=== SUBPASTAS E OS CARGOS QUE USAM CADA UMA ===');
+  for (const I of DATA.ind) {
+    const quem = CARGOS.flatMap(c => c.metas.filter(m => m.comps.some(([i]) => i === I.id)).map(m => c.nome + ' ' + m.c));
+    L.push('', pastaDe(I), '    ' + (quem.length ? quem.join('; ') : 'nenhum cargo'));
+  }
+  return L.join('\r\n') + '\r\n';
+}
+async function criarSubpastas() {
+  let novas = 0;
+  for (const I of DATA.ind) {
+    const nome = pastaDe(I);
+    try { await dir.getDirectoryHandle(nome); } catch { await dir.getDirectoryHandle(nome, { create: true }); novas++; }
+  }
+  const txt = textoGuia(); let atual = null;
+  try { atual = await (await (await dir.getFileHandle(GUIA)).getFile()).text(); } catch {}
+  if (atual !== txt) { const w = await (await dir.getFileHandle(GUIA, { create: true })).createWritable(); await w.write(txt); await w.close(); }
+  return novas;
+}
 async function lerPasta() {
+  let novas = 0;
+  try { novas = await criarSubpastas(); } catch (e) { toast('Não foi possível criar as subpastas: ' + e.message, true); }
   const evs = {}; let vals = {};
   for await (const [nome, hd] of dir.entries()) {
     if (hd.kind === 'file' && nome === 'dados-metas-2026.json') { try { vals = JSON.parse(await (await hd.getFile()).text()); } catch {} continue; }
@@ -334,14 +369,15 @@ async function lerPasta() {
   const n = Object.values(evs).reduce((s, a) => s + a.length, 0);
   setSync(true, 'Pasta: ' + dir.name + ' · ' + n + ' arquivo(s)');
   $('#banner').hidden = false;
-  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome; arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button>`;
+  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome (a pasta de cada meta aparece no detalhe do cargo, e o arquivo <i>${esc(GUIA)}</i> lista tudo). Arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button>`;
   keepFocus(render);
+  return novas;
 }
 async function gravarDados() { const fh = await dir.getFileHandle('dados-metas-2026.json', { create: true }); const w = await fh.createWritable(); await w.write(JSON.stringify(st.vals, null, 1)); await w.close(); }
 async function gravarArquivo(indId, f) { const sub = await dir.getDirectoryHandle(pastaDe(IND[indId]), { create: true }); const fh = await sub.getFileHandle(f.name, { create: true }); const w = await fh.createWritable(); await w.write(f); await w.close(); }
 function bannerPasta(msg) {
   $('#banner').hidden = false;
-  if (window.showDirectoryPicker) $('#banner').innerHTML = esc(msg) + ' <button class="btn sm" data-pasta="con">Conectar pasta</button> <span>Escolha a pasta onde ficarão os resultados e as evidências; o painel cria uma subpasta para cada meta.</span>';
+  if (window.showDirectoryPicker) $('#banner').innerHTML = esc(msg) + ' <button class="btn sm" data-pasta="con">Conectar pasta</button> <span>Escolha a pasta onde ficarão os resultados e as evidências; ao conectar, o painel cria uma subpasta para cada indicador e um arquivo LEIA-ME dizendo onde colocar cada arquivo.</span>';
   else $('#banner').textContent = msg + ' Para salvar em uma pasta do computador, abra esta página no Chrome ou no Edge.';
 }
 function findEv(id) { for (const a of Object.values(st.evs)) { const e = a.find(x => x.id === id); if (e) return e; } }
@@ -416,7 +452,7 @@ async function boot() {
   if (!window.claude?.use) {
     setSync(false, 'Nenhuma pasta conectada');
     bannerPasta('Os resultados e as evidências ficam salvos em uma pasta do seu computador.');
-    try { const d = await idb(s => s.get('pasta')); if (d && (await d.queryPermission({ mode: 'readwrite' })) === 'granted') { dir = d; await lerPasta(); } else if (d) { dir = d; $('#banner').innerHTML = 'Última pasta usada: <b>' + esc(d.name) + '</b>. <button class="btn sm" data-pasta="con">Reconectar pasta</button> <button class="btn sm ghost" data-pasta="nova">Escolher outra</button>'; } } catch {}
+    try { const d = await idb(s => s.get('pasta')); if (d && (await d.queryPermission({ mode: 'readwrite' })) === 'granted') { dir = d; const n = await lerPasta(); if (n) toast(n + ' subpasta(s) criada(s) em ' + d.name); } else if (d) { dir = d; $('#banner').innerHTML = 'Última pasta usada: <b>' + esc(d.name) + '</b>. <button class="btn sm" data-pasta="con">Reconectar pasta</button> <button class="btn sm ghost" data-pasta="nova">Escolher outra</button>'; } } catch {}
     return;
   }
   const timer = setTimeout(() => { if (!live) setSync(false, 'Sem resposta do banco de dados'); }, 10000);
