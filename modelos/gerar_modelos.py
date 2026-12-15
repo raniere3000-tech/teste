@@ -26,7 +26,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "modelos"
-VERSAO_MODELO = "1"
+VERSAO_MODELO = "2"
 
 # paleta Águas do Rio
 MARINHO, AZUL, AZUL_CLARO, TINT, ZEBRA, LINHA = "1A2740", "394D73", "49668C", "E7F0F6", "F7FAFC", "DBE4EC"
@@ -62,6 +62,8 @@ def nf(v):
 # ---------------- Excel ----------------
 # O painel troca as marcas {{...}} e os números-sentinela por indicador:
 #   987654321 = alvo, 111111 = sentido (1 ou -1), 222222 = cálculo do ano (1 soma, 2 média, 3 máximo),
+#   555555 = escala (1 nenhuma, 2 R$ MM: valor em reais vira milhões, 3 %: fração 0,778 vira 77,8),
+#   G4 = versão deste modelo (o painel troca planilhas vazias de versão mais antiga),
 #   333333 / 444444 = alvo e peso da linha-modelo da aba "Cargos e metas" (linha 2, copiada por cargo).
 def gerar_xlsx(destino):
     wb = Workbook()
@@ -74,16 +76,16 @@ def gerar_xlsx(destino):
     cab = PatternFill("solid", fgColor=MARINHO)
     ed = PatternFill("solid", fgColor=EDITAVEL)
     branco = Font(name="Calibri", bold=True, color="FFFFFF")
-    nfmt = "#,##0.00"
+    nfmt = "#,##0.00#"
     agg = "CHOOSE($G$2,SUM({r}),AVERAGE({r}),MAX({r}))"
 
-    ws.merge_cells("A1:E1")
+    ws.merge_cells("A1:F1")
     ws["A1"] = "Planilha mensal · {{NOME}}"
     ws["A1"].font = Font(name="Calibri", bold=True, size=14, color="FFFFFF")
     ws["A1"].fill = cab
     ws["A1"].alignment = Alignment(vertical="center", wrap_text=True)
     ws.row_dimensions[1].height = 36
-    ws.merge_cells("A2:E2")
+    ws.merge_cells("A2:F2")
     ws["A2"] = "Águas do Rio · Superintendência Interior · Plano de metas 2026 · preencha só as células amarelas"
     ws["A2"].font = Font(name="Calibri", italic=True, color=AZUL_CLARO)
     info = [("Indicador", "{{NOME}}"), ("Unidade", "{{UNTXT}}"), ("Meta anual (alvo)", 987654321),
@@ -91,37 +93,43 @@ def gerar_xlsx(destino):
     for k, (a, b) in enumerate(info, start=4):
         ws.cell(k, 1, a).font = Font(name="Calibri", bold=True, color=MARINHO)
         c = ws.cell(k, 2, b)
-        ws.merge_cells(start_row=k, start_column=2, end_row=k, end_column=5)
+        ws.merge_cells(start_row=k, start_column=2, end_row=k, end_column=6)
         c.alignment = Alignment(horizontal="left", wrap_text=True)
         if isinstance(b, int):
             c.number_format = nfmt
-    ws["G1"], ws["G2"] = 111111, 222222
+    ws["G1"], ws["G2"], ws["G3"], ws["G4"] = 111111, 222222, 555555, int(VERSAO_MODELO)
     ws.column_dimensions["G"].hidden = True
+    ws.column_dimensions["H"].hidden = True
+    conv = 'CHOOSE($G$3,{c},IF(ABS({c})>=1000,{c}/1000000,{c}),IF(AND({c}<>0,ABS({c})<=1.5,$B$6>=10),{c}*100,{c}))'
 
-    for j, h in enumerate(["Mês", "Meta do mês", "Realizado", "% de atingimento", "Fonte / observação"], start=1):
+    for j, h in enumerate(["Mês", "Meta do mês", "Realizado", "Realizado na unidade da meta ({{UN}})", "% de atingimento", "Fonte / observação"], start=1):
         c = ws.cell(9, j, h)
         c.font, c.fill, c.border = branco, cab, borda
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    ws.row_dimensions[9].height = 30
+    ws.row_dimensions[9].height = 44
     for i, m in enumerate(MESES):
         r = 10 + i
         ws.cell(r, 1, f"{m}/2026").border = borda
-        for col in (2, 3, 5):
+        ws.cell(r, 2, "=IF($G$2=1,$B$6/12,$B$6)")
+        for col in (2, 3, 6):
             c = ws.cell(r, col)
             c.fill, c.border = ed, borda_edit
-            if col != 5:
+            if col != 6:
                 c.number_format = nfmt
-        c = ws.cell(r, 4, f'=IF(OR(B{r}="",C{r}="",B{r}=0,C{r}=0),"",IF($G$1<0,B{r}/C{r},C{r}/B{r}))')
+        c = ws.cell(r, 4, f'=IF(C{r}="","",' + conv.format(c=f"C{r}") + ")")
+        c.number_format, c.border = nfmt, borda
+        ws.cell(r, 8, f'=IF(B{r}="","",' + conv.format(c=f"B{r}") + ")")
+        c = ws.cell(r, 5, f'=IF(OR(H{r}="",D{r}="",H{r}=0,D{r}=0),"",IF($G$1<0,H{r}/D{r},D{r}/H{r}))')
         c.number_format, c.border = "0.0%", borda
         if i % 2:
-            for col in (1, 4):
+            for col in (1, 4, 5):
                 ws.cell(r, col).fill = PatternFill("solid", fgColor=ZEBRA)
     tot = PatternFill("solid", fgColor=TINT)
     ws.cell(22, 1, "{{TOTLABEL}}")
-    for col, L in ((2, "B"), (3, "C")):
+    for col, L in ((2, "H"), (4, "D")):
         ws.cell(22, col, f'=IF(COUNT({L}10:{L}21)=0,"",' + agg.format(r=f"{L}10:{L}21") + ")").number_format = nfmt
-    ws.cell(22, 4, '=IF(OR(B22="",C22="",B22=0,C22=0),"",IF($G$1<0,B22/C22,C22/B22))').number_format = "0.0%"
-    for col in range(1, 6):
+    ws.cell(22, 5, '=IF(OR(B22="",D22="",B22=0,D22=0),"",IF($G$1<0,B22/D22,D22/B22))').number_format = "0.0%"
+    for col in range(1, 7):
         c = ws.cell(22, col)
         c.fill, c.border = tot, borda
         c.font = Font(name="Calibri", bold=True, color=MARINHO)
@@ -131,7 +139,7 @@ def gerar_xlsx(destino):
     ws["A24"].font = Font(name="Calibri", bold=True, color="FFFFFF")
     ws["A24"].fill = cab
     ws["A24"].alignment = Alignment(vertical="center")
-    ws["C24"] = '=IF(COUNT(C10:C21)=0,"",' + agg.format(r="C10:C21") + ")"
+    ws["C24"] = '=IF(COUNT(D10:D21)=0,"",' + agg.format(r="D10:D21") + ")"
     ws["C24"].number_format = nfmt
     ws["C24"].font = Font(name="Calibri", bold=True, size=13, color=MARINHO)
     ws["C24"].fill, ws["C24"].border = ed, borda_edit
@@ -139,19 +147,21 @@ def gerar_xlsx(destino):
     ws["D24"].number_format = "0.0%"
     ws["D24"].font = Font(name="Calibri", bold=True, color=MARINHO)
     ws.row_dimensions[24].height = 24
-    ws.merge_cells("A25:E26")
-    ws["A25"] = ("A célula C24 já calcula o resultado ({{AGGTXT}}). Se o resultado oficial do ano for outro "
+    ws.merge_cells("A25:F27")
+    ws["A25"] = ("A meta do mês já vem preenchida ({{METAMES}}); troque se a meta do mês for outra. "
+                 "A coluna D põe o realizado na unidade da meta ({{UN}}){{CONVTXT}}. "
+                 "A célula C24 já calcula o resultado ({{AGGTXT}}). Se o resultado oficial do ano for outro "
                  "(por exemplo, total arrecadado ÷ total faturado), apague a fórmula e digite o valor em C24. "
                  "Salve o arquivo com o mesmo nome nesta pasta: o painel lê C24 ao clicar em \"Atualizar da pasta\".")
     ws["A25"].font = Font(name="Calibri", italic=True, size=9, color=AZUL_CLARO)
     ws["A25"].alignment = Alignment(wrap_text=True, vertical="top")
-    ws.row_dimensions[25].height = 30
+    ws.row_dimensions[25].height = 22
     dv = DataValidation(type="decimal", operator="between", formula1="-1000000000", formula2="1000000000",
                         showErrorMessage=True, errorTitle="Só números", error="Digite apenas o número, sem texto.")
     dv.add("B10:C21")
     dv.add("C24")
     ws.add_data_validation(dv)
-    for col, w in zip("ABCDE", (22, 16, 16, 16, 44)):
+    for col, w in zip("ABCDEF", (20, 16, 16, 20, 14, 40)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A10"
     ws.sheet_view.showGridLines = False
