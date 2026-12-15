@@ -117,6 +117,9 @@ input[type=search]{flex:1;min-width:180px}
 .up{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .up input{position:absolute;opacity:0;width:1px;height:1px}
 .ghead{font:600 12px var(--f);color:var(--muted);text-transform:uppercase;letter-spacing:.1em;margin:14px 0 2px}
+.pp{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 20px;margin-top:10px}
+.pp .lin{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px}
+.pp .prog{height:10px;background:#fff;border:1px solid var(--at-b)}
 .banner{background:var(--at-f);color:var(--at-t);border:1px solid var(--at-b);border-radius:6px;padding:10px 12px;margin-bottom:14px;font-size:13px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:#1A2740;color:#fff;padding:10px 16px;border-radius:6px;font-size:13px;z-index:20;max-width:calc(100vw - 32px)}
 .toast.err{background:#9a3412}
@@ -131,7 +134,8 @@ input[type=search]{flex:1;min-width:180px}
 </style>
 <header class="top"><div class="wrap">
   <div class="hrow"><div><div class="eyebrow"><a href="./" style="color:inherit;text-decoration:none">← Painéis</a> · Superintendência Interior · Plano de metas 2026</div><h1>Metas 2026 por Cargo</h1>
-  <details class="versao"><summary><b>v3</b> 15/12/2026 · ver histórico de versões</summary><ul>
+  <details class="versao"><summary><b>v4</b> 15/12/2026 · ver histórico de versões</summary><ul>
+    <li><b>v4 · 15/12/2026</b> — barras de progresso: andamento ao conectar a pasta e quantos indicadores já têm evidência e resultado.</li>
     <li><b>v3 · 15/12/2026</b> — ao conectar a pasta, cria uma subpasta para cada indicador e o arquivo LEIA-ME dizendo onde colocar cada arquivo; o detalhe do cargo mostra a pasta de cada indicador.</li>
     <li><b>v2 · 13/11/2026</b> — salva resultados e evidências em uma pasta conectada do computador.</li>
     <li><b>v1 · 13/11/2026</b> — primeira versão: metas, pesos e atingimento dos 22 cargos.</li>
@@ -285,7 +289,7 @@ function renderFill() {
       </div></div>`;
   }).join('') || '<p class="empty">Nenhum indicador com esses filtros.</p>';
 }
-function render() { renderCargos(); if (st.tab === 'preencher') renderFill(); }
+function render() { renderCargos(); renderPastaProg(); if (st.tab === 'preencher') renderFill(); }
 
 // ---- ações ----
 async function saveVal(id, patch) {
@@ -328,7 +332,7 @@ async function conectarPasta(nova) {
     const n = await lerPasta(); toast('Pasta conectada: ' + dir.name + (n ? ' · ' + n + ' subpasta(s) criada(s)' : ''));
   } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível conectar a pasta: ' + e.message, true); }
 }
-const VERSAO = 'v3 · 15/12/2026';
+const VERSAO = 'v4 · 15/12/2026';
 const GUIA = 'LEIA-ME - onde colocar cada arquivo.txt';
 function textoGuia() {
   const L = ['PLANO DE METAS 2026 - ONDE COLOCAR CADA ARQUIVO', 'Gerado pelo painel ' + VERSAO, '',
@@ -351,9 +355,23 @@ function textoGuia() {
   }
   return L.join('\r\n') + '\r\n';
 }
+function barra(rot, a, n, extra) {
+  const p = n ? Math.round(a / n * 100) : 0;
+  return `<div><div class="lin"><span>${rot}</span><b>${a} de ${n} · ${p}%</b></div><div class="prog" role="progressbar" aria-label="${rot}" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${a}"><i style="width:${p}%"></i></div>${extra || ''}</div>`;
+}
+function progOp(rot, a, n) { $('#banner').hidden = false; $('#banner').innerHTML = `<div>Pasta <b>${esc(dir.name)}</b>: aguarde, não feche a página.</div><div class="pp">${barra(rot, a, n)}</div>`; }
+function renderPastaProg() {
+  const el = $('#pprog'); if (!el) return;
+  const ids = Object.keys(usos), N = ids.length;
+  const ev = ids.filter(i => st.evs[i]?.length).length;
+  const res = ids.filter(i => st.vals[i]?.v != null && st.vals[i]?.v !== '').length;
+  const ok = ids.filter(i => st.evs[i]?.length && st.vals[i]?.v != null && st.vals[i]?.v !== '').length;
+  el.innerHTML = barra('Subpastas com evidência', ev, N) + barra('Indicadores com resultado', res, N) + barra('Completos (resultado + evidência)', ok, N);
+}
 async function criarSubpastas() {
-  let novas = 0;
+  let novas = 0, k = 0;
   for (const I of DATA.ind) {
+    progOp('Preparando subpastas', k++, DATA.ind.length);
     const nome = pastaDe(I);
     try { await dir.getDirectoryHandle(nome); } catch { await dir.getDirectoryHandle(nome, { create: true }); novas++; }
   }
@@ -365,11 +383,13 @@ async function criarSubpastas() {
 async function lerPasta() {
   let novas = 0;
   try { novas = await criarSubpastas(); } catch (e) { toast('Não foi possível criar as subpastas: ' + e.message, true); }
-  const evs = {}; let vals = {};
+  const evs = {}; let vals = {}; let lidas = 0;
+  progOp('Lendo subpastas', 0, DATA.ind.length);
   for await (const [nome, hd] of dir.entries()) {
     if (hd.kind === 'file' && nome === 'dados-metas-2026.json') { try { vals = JSON.parse(await (await hd.getFile()).text()); } catch {} continue; }
     if (hd.kind !== 'directory') continue;
     const ind = PASTA2IND[nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()]; if (!ind) continue;
+    progOp('Lendo subpastas', ++lidas, DATA.ind.length);
     for await (const [fn, fh] of hd.entries()) {
       if (fh.kind !== 'file' || fn.startsWith('~$') || fn.startsWith('.')) continue;
       const f = await fh.getFile();
@@ -381,7 +401,7 @@ async function lerPasta() {
   const n = Object.values(evs).reduce((s, a) => s + a.length, 0);
   setSync(true, 'Pasta: ' + dir.name + ' · ' + n + ' arquivo(s)');
   $('#banner').hidden = false;
-  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome (a pasta de cada meta aparece no detalhe do cargo, e o arquivo <i>${esc(GUIA)}</i> lista tudo). Arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button>`;
+  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome (a pasta de cada meta aparece no detalhe do cargo, e o arquivo <i>${esc(GUIA)}</i> lista tudo). Arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button><div class="pp" id="pprog"></div>`;
   keepFocus(render);
   return novas;
 }
