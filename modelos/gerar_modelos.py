@@ -1,10 +1,10 @@
 """Gera os modelos de preenchimento do painel Metas 2026 (um Excel e um Word por indicador).
 
 Uso:  python modelos/gerar_modelos.py
-Lê os indicadores e cargos do próprio metas.html, usa modelos/base-relatorio.docx
-(cabeçalho e rodapé da empresa) e grava em modelos/:
-  <id>.xlsx, <id>.docx e manifesto.json (tamanho dos arquivos, para o painel saber
-  se o Word ainda está em branco).
+Monta um modelo de Excel e um de Word com marcas {{...}} (o Word usa o cabeçalho e o
+rodapé de modelos/base-relatorio.docx) e grava os dois, em base64, dentro de metas.html,
+entre /*MODELOS-INICIO*/ e /*MODELOS-FIM*/. O painel troca as marcas pelos dados de
+cada indicador e grava os arquivos nas subpastas; não depende de rede nem do site.
 
 O painel lê o resultado do ano na célula Mensal!C24 da planilha. Não mude essa posição
 sem mudar também CELULA_RESULTADO em metas.html.
@@ -60,7 +60,10 @@ def nf(v):
 
 
 # ---------------- Excel ----------------
-def gerar_xlsx(I, usos, destino):
+# O painel troca as marcas {{...}} e os números-sentinela por indicador:
+#   987654321 = alvo, 111111 = sentido (1 ou -1), 222222 = cálculo do ano (1 soma, 2 média, 3 máximo),
+#   333333 / 444444 = alvo e peso da linha-modelo da aba "Cargos e metas" (linha 2, copiada por cargo).
+def gerar_xlsx(destino):
     wb = Workbook()
     ws = wb.active
     ws.title = "Mensal"
@@ -71,12 +74,11 @@ def gerar_xlsx(I, usos, destino):
     cab = PatternFill("solid", fgColor=MARINHO)
     ed = PatternFill("solid", fgColor=EDITAVEL)
     branco = Font(name="Calibri", bold=True, color="FFFFFF")
-    agg, agg_txt = agregacao(I["un"])
-    pct = I["un"].startswith("%")
-    nfmt = fmt_num(I["un"])
+    nfmt = "#,##0.00"
+    agg = "CHOOSE($G$2,SUM({r}),AVERAGE({r}),MAX({r}))"
 
     ws.merge_cells("A1:E1")
-    ws["A1"] = "Planilha mensal · " + I["nome"]
+    ws["A1"] = "Planilha mensal · {{NOME}}"
     ws["A1"].font = Font(name="Calibri", bold=True, size=14, color="FFFFFF")
     ws["A1"].fill = cab
     ws["A1"].alignment = Alignment(vertical="center", wrap_text=True)
@@ -84,24 +86,19 @@ def gerar_xlsx(I, usos, destino):
     ws.merge_cells("A2:E2")
     ws["A2"] = "Águas do Rio · Superintendência Interior · Plano de metas 2026 · preencha só as células amarelas"
     ws["A2"].font = Font(name="Calibri", italic=True, color=AZUL_CLARO)
-
-    info = [
-        ("Indicador", I["nome"]),
-        ("Unidade", I["un"] + (" (digite o número em %, ex.: 77,8)" if pct else "")),
-        ("Meta anual (alvo)", I["alvo"]),
-        ("Sentido", "quanto menor, melhor" if I["dir"] < 0 else "quanto maior, melhor"),
-        ("Resultado do ano", agg_txt),
-    ]
+    info = [("Indicador", "{{NOME}}"), ("Unidade", "{{UNTXT}}"), ("Meta anual (alvo)", 987654321),
+            ("Sentido", "{{SENTIDO}}"), ("Resultado do ano", "{{AGGTXT}}")]
     for k, (a, b) in enumerate(info, start=4):
         ws.cell(k, 1, a).font = Font(name="Calibri", bold=True, color=MARINHO)
         c = ws.cell(k, 2, b)
         ws.merge_cells(start_row=k, start_column=2, end_row=k, end_column=5)
         c.alignment = Alignment(horizontal="left", wrap_text=True)
-        if a == "Meta anual (alvo)":
+        if isinstance(b, int):
             c.number_format = nfmt
+    ws["G1"], ws["G2"] = 111111, 222222
+    ws.column_dimensions["G"].hidden = True
 
-    heads = ["Mês", "Meta do mês", "Realizado", "% de atingimento", "Fonte / observação"]
-    for j, h in enumerate(heads, start=1):
+    for j, h in enumerate(["Mês", "Meta do mês", "Realizado", "% de atingimento", "Fonte / observação"], start=1):
         c = ws.cell(9, j, h)
         c.font, c.fill, c.border = branco, cab, borda
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -114,17 +111,16 @@ def gerar_xlsx(I, usos, destino):
             c.fill, c.border = ed, borda_edit
             if col != 5:
                 c.number_format = nfmt
-        f = f'=IF(OR(B{r}="",C{r}="",B{r}=0,C{r}=0),"",' + (f"B{r}/C{r})" if I["dir"] < 0 else f"C{r}/B{r})")
-        c = ws.cell(r, 4, f)
+        c = ws.cell(r, 4, f'=IF(OR(B{r}="",C{r}="",B{r}=0,C{r}=0),"",IF($G$1<0,B{r}/C{r},C{r}/B{r}))')
         c.number_format, c.border = "0.0%", borda
         if i % 2:
             for col in (1, 4):
                 ws.cell(r, col).fill = PatternFill("solid", fgColor=ZEBRA)
     tot = PatternFill("solid", fgColor=TINT)
-    ws.cell(22, 1, "Total do ano" if agg == "SUM" else "Média do ano")
+    ws.cell(22, 1, "{{TOTLABEL}}")
     for col, L in ((2, "B"), (3, "C")):
-        ws.cell(22, col, f'=IF(COUNT({L}10:{L}21)=0,"",{agg}({L}10:{L}21))').number_format = nfmt
-    ws.cell(22, 4, '=IF(OR(B22="",C22="",B22=0,C22=0),"",' + ("B22/C22)" if I["dir"] < 0 else "C22/B22)")).number_format = "0.0%"
+        ws.cell(22, col, f'=IF(COUNT({L}10:{L}21)=0,"",' + agg.format(r=f"{L}10:{L}21") + ")").number_format = nfmt
+    ws.cell(22, 4, '=IF(OR(B22="",C22="",B22=0,C22=0),"",IF($G$1<0,B22/C22,C22/B22))').number_format = "0.0%"
     for col in range(1, 6):
         c = ws.cell(22, col)
         c.fill, c.border = tot, borda
@@ -135,22 +131,21 @@ def gerar_xlsx(I, usos, destino):
     ws["A24"].font = Font(name="Calibri", bold=True, color="FFFFFF")
     ws["A24"].fill = cab
     ws["A24"].alignment = Alignment(vertical="center")
-    ws["C24"] = f'=IF(COUNT(C10:C21)=0,"",{agg}(C10:C21))'
+    ws["C24"] = '=IF(COUNT(C10:C21)=0,"",' + agg.format(r="C10:C21") + ")"
     ws["C24"].number_format = nfmt
     ws["C24"].font = Font(name="Calibri", bold=True, size=13, color=MARINHO)
     ws["C24"].fill, ws["C24"].border = ed, borda_edit
-    ws["D24"] = '=IF(C24="","",IF(C24=0,"",' + (f'{I["alvo"]}/C24))' if I["dir"] < 0 else f'C24/{I["alvo"]}))')
+    ws["D24"] = '=IF(C24="","",IF(OR(C24=0,$B$6=0),"",IF($G$1<0,$B$6/C24,C24/$B$6)))'
     ws["D24"].number_format = "0.0%"
     ws["D24"].font = Font(name="Calibri", bold=True, color=MARINHO)
     ws.row_dimensions[24].height = 24
     ws.merge_cells("A25:E26")
-    ws["A25"] = ("A célula C24 já calcula o resultado (" + agg_txt + "). Se o resultado oficial do ano for outro "
+    ws["A25"] = ("A célula C24 já calcula o resultado ({{AGGTXT}}). Se o resultado oficial do ano for outro "
                  "(por exemplo, total arrecadado ÷ total faturado), apague a fórmula e digite o valor em C24. "
                  "Salve o arquivo com o mesmo nome nesta pasta: o painel lê C24 ao clicar em \"Atualizar da pasta\".")
     ws["A25"].font = Font(name="Calibri", italic=True, size=9, color=AZUL_CLARO)
     ws["A25"].alignment = Alignment(wrap_text=True, vertical="top")
     ws.row_dimensions[25].height = 30
-
     dv = DataValidation(type="decimal", operator="between", formula1="-1000000000", formula2="1000000000",
                         showErrorMessage=True, errorTitle="Só números", error="Digite apenas o número, sem texto.")
     dv.add("B10:C21")
@@ -165,19 +160,15 @@ def gerar_xlsx(I, usos, destino):
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
     w2 = wb.create_sheet("Cargos e metas")
-    h2 = ["Cargo", "Pessoa", "Meta", "Descrição da meta", "Como", "Alvo", "Peso"]
-    for j, h in enumerate(h2, start=1):
+    for j, h in enumerate(["Cargo", "Pessoa", "Meta", "Descrição da meta", "Como", "Alvo", "Peso"], start=1):
         c = w2.cell(1, j, h)
         c.font, c.fill, c.border = branco, cab, borda
-    for k, u in enumerate(usos, start=2):
-        vals = [u["cargo"], u["pessoa"], u["c"], u["t"], u["como"], u["alvo"], u["peso"]]
-        for j, v in enumerate(vals, start=1):
-            c = w2.cell(k, j, v)
-            c.border = borda
-            c.alignment = Alignment(wrap_text=True, vertical="top")
-            if k % 2:
-                c.fill = PatternFill("solid", fgColor=ZEBRA)
-        w2.cell(k, 7).number_format = "0%"
+    for j, v in enumerate(["{{R_CARGO}}", "{{R_PESSOA}}", "{{R_C}}", "{{R_T}}", "{{R_COMO}}", 333333, 444444], start=1):
+        c = w2.cell(2, j, v)
+        c.border = borda
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+    w2.cell(2, 6).number_format = nfmt
+    w2.cell(2, 7).number_format = "0%"
     for col, w in zip("ABCDEFG", (30, 18, 7, 50, 50, 10, 8)):
         w2.column_dimensions[col].width = w
     w2.freeze_panes = "A2"
@@ -248,27 +239,22 @@ def rotulo(doc, txt, valor=None, cinza=False):
     return p
 
 
-def gerar_docx(I, usos, destino):
+def gerar_docx(destino):
+    # marcas: {{NOME}} {{META}} {{ALVOTXT}}; linha da tabela de cargos com {{R_...}} (copiada por cargo);
+    # parágrafos {{COMO}} e {{AFERICAO}} (copiados por item).
     doc = docx.Document(SAIDA / "base-relatorio.docx")
-    alvo = nf(I["alvo"]) + " " + I["un"]
     p = doc.add_paragraph("Rio de Janeiro, ____ de ______________ de 2026.")
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     doc.add_heading("RELATÓRIO DE EVIDÊNCIA DA PLR", level=1)
-    rotulo(doc, "INDICADOR:", I["nome"])
-    rotulo(doc, "META:", f"{alvo} ({'quanto menor, melhor' if I['dir'] < 0 else 'quanto maior, melhor'})")
-    tabela(doc, ["Cargo", "Meta", "Descrição", "Alvo"],
-           [[u["cargo"] + (f" ({u['pessoa']})" if u["pessoa"] else ""), u["c"], u["t"], nf(u["alvo"])] for u in usos],
+    rotulo(doc, "INDICADOR:", "{{NOME}}")
+    rotulo(doc, "META:", "{{META}}")
+    tabela(doc, ["Cargo", "Meta", "Descrição", "Alvo"], [["{{R_CARGO}}", "{{R_C}}", "{{R_T}}", "{{R_ALVO}}"]],
            [Cm(4.2), Cm(1.3), Cm(9.5), Cm(2)])
     rotulo(doc, "COMO:")
-    for como in dict.fromkeys(u["como"] for u in usos):
-        doc.add_paragraph(como)
-
+    doc.add_paragraph("{{COMO}}")
     doc.add_heading("Evidência", level=1)
     rotulo(doc, "Link / referência:", "cole aqui o link do Power BI, Tableau ou o nome do relatório", cinza=True)
-    instr = "; ".join(dict.fromkeys(u["instr"] for u in usos if u["instr"]))
-    if instr:
-        rotulo(doc, "Aferição:", instr)
-
+    rotulo(doc, "Aferição:", "{{AFERICAO}}")
     doc.add_heading("Resultado mensal", level=1)
     doc.add_paragraph("Copie os valores da planilha mensal desta pasta (Preencher - planilha mensal.xlsx).")
     t = tabela(doc, ["Mês", "Meta do mês", "Realizado", "% de atingimento"],
@@ -279,36 +265,32 @@ def gerar_docx(I, usos, destino):
         for r in c.paragraphs[0].runs:
             r.bold = True
     doc.add_paragraph()
-    tabela(doc, ["Meta (orçado)", "Realizado", "%"], [[alvo, "", ""]], [Cm(5.5), Cm(5.5), Cm(5.5)])
-
+    tabela(doc, ["Meta (orçado)", "Realizado", "%"], [["{{ALVOTXT}}", "", ""]], [Cm(5.5), Cm(5.5), Cm(5.5)])
     doc.add_heading("Justificativa", level=1)
     doc.add_paragraph("Escreva, mês a mês, o que explica o resultado: ações feitas, o que ajudou e o que atrapalhou.")
     tabela(doc, ["Mês", "Justificativa"], [[f"{m}/2026", ""] for m in MESES], [Cm(3.2), Cm(13.8)], altura=Cm(1.2))
     doc.add_paragraph()
     rotulo(doc, "Justificativa do resultado do ano:")
     doc.add_paragraph("")
-    doc.core_properties.title = "Relatório de evidência da PLR · " + I["nome"]
+    doc.core_properties.title = "Relatório de evidência da PLR"
     doc.save(destino)
 
 
 def main():
-    D = carregar()
-    manifesto = {"versao": VERSAO_MODELO, "celula_resultado": "Mensal!C24", "arquivos": {}}
-    for I in D["ind"]:
-        usos = []
-        for c in D["cargos"]:
-            for m in c["metas"]:
-                for i, alvo in m["comps"]:
-                    if i == I["id"]:
-                        usos.append({"cargo": c["nome"], "pessoa": c.get("pessoa") or "", "c": m["c"], "t": m["t"],
-                                     "como": m.get("como") or "", "instr": m.get("instr") or "", "alvo": alvo,
-                                     "peso": m["peso"]})
-        x, w = SAIDA / f"{I['id']}.xlsx", SAIDA / f"{I['id']}.docx"
-        gerar_xlsx(I, usos, x)
-        gerar_docx(I, usos, w)
-        manifesto["arquivos"][I["id"]] = {"xlsx": x.stat().st_size, "docx": w.stat().st_size}
-    (SAIDA / "manifesto.json").write_text(json.dumps(manifesto, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(len(D["ind"]), "indicadores")
+    import base64
+    import tempfile
+    tmp = Path(tempfile.mkdtemp())
+    gerar_xlsx(tmp / "m.xlsx")
+    gerar_docx(tmp / "m.docx")
+    b = {k: base64.b64encode((tmp / f"m.{k}").read_bytes()).decode() for k in ("xlsx", "docx")}
+    html = RAIZ / "metas.html"
+    s = html.read_text(encoding="utf-8")
+    novo = "/*MODELOS-INICIO*/const MODELOS_B64 = " + json.dumps(b) + ";/*MODELOS-FIM*/"
+    s2, n = re.subn(r"/\*MODELOS-INICIO\*/.*?/\*MODELOS-FIM\*/", lambda m: novo, s, flags=re.S)
+    if n != 1:
+        raise SystemExit("marcadores /*MODELOS-INICIO*/ ... /*MODELOS-FIM*/ não encontrados em metas.html")
+    html.write_text(s2, encoding="utf-8")
+    print("modelos gravados em metas.html:", {k: len(v) for k, v in b.items()}, "caracteres base64")
 
 
 if __name__ == "__main__":
