@@ -134,7 +134,8 @@ input[type=search]{flex:1;min-width:180px}
 </style>
 <header class="top"><div class="wrap">
   <div class="hrow"><div><div class="eyebrow"><a href="./" style="color:inherit;text-decoration:none">← Painéis</a> · Superintendência Interior · Plano de metas 2026</div><h1>Metas 2026 por Cargo</h1>
-  <details class="versao"><summary><b>v4</b> 15/12/2026 · ver histórico de versões</summary><ul>
+  <details class="versao"><summary><b>v5</b> 15/12/2026 · ver histórico de versões</summary><ul>
+    <li><b>v5 · 15/12/2026</b> — cada subpasta recebe uma planilha mensal (Excel) e um relatório de justificativa (Word) padronizados; o resultado do ano da planilha entra sozinho no painel.</li>
     <li><b>v4 · 15/12/2026</b> — barras de progresso: andamento ao conectar a pasta e quantos indicadores já têm evidência e resultado.</li>
     <li><b>v3 · 15/12/2026</b> — ao conectar a pasta, cria uma subpasta para cada indicador e o arquivo LEIA-ME dizendo onde colocar cada arquivo; o detalhe do cargo mostra a pasta de cada indicador.</li>
     <li><b>v2 · 13/11/2026</b> — salva resultados e evidências em uma pasta conectada do computador.</li>
@@ -280,9 +281,10 @@ function renderFill() {
       <div class="usos">${us.map(u => `<div class="uso"><div class="uso-cg"><b>${esc(u.c.nome)}</b> · peso ${nf(u.m.peso * 100, 0)}%${alvos.length > 1 ? ` · alvo ${nf(u.t)} → ${pc(atComp(I.id, u.t))}` : ''}${u.m.comps.length > 1 ? ` · <span class="tag">preenchida automaticamente com: ${u.m.comps.map(([k]) => esc(IND[k].nome)).join(' + ')}</span>` : ''}</div><div class="uso-meta">${u.m.c} – ${esc(u.m.t)}</div><div class="uso-como"><b>Como:</b> ${esc(u.m.como)}</div></div>`).join('')}
       ${outros ? `<div class="uso">+ ${outros} meta${outros > 1 ? 's' : ''} em cargos não marcados</div>` : ''}</div></div>
       <div class="fill">
-        <div class="frow"><input type="number" step="any" inputmode="decimal" id="v-${I.id}" data-val="${I.id}" value="${has ? v.v : ''}" placeholder="Realizado" aria-label="Realizado de ${esc(I.nome)}"><span class="unit">${esc(I.un)}</span>
+        <div class="frow"><input type="number" step="any" inputmode="decimal" id="v-${I.id}" data-val="${I.id}" value="${has ? v.v : ''}" placeholder="Realizado" aria-label="Realizado de ${esc(I.nome)}"${v.fonte === 'planilha' ? ' readonly title="Valor lido da planilha mensal da subpasta"' : ''}><span class="unit">${esc(I.un)}</span>
           ${has ? `<span class="state ok">${pc(atComp(I.id, I.alvo))} do alvo ${nf(I.alvo)}</span>` : '<span class="state at">Pendente</span>'}</div>
         <div class="frow"><input type="text" id="o-${I.id}" data-obs="${I.id}" value="${esc(v.obs || '')}" placeholder="Observação (mês de referência, fonte…)" aria-label="Observação"></div>
+        ${v.fonte === 'planilha' ? `<span class="empty">Valor lido da planilha mensal (${v.meses} de 12 meses preenchidos). Para mudar, edite <i>${esc(MODELO_XLSX)}</i> na subpasta e clique em "Atualizar da pasta".</span>` : ''}
         ${v.em ? `<span class="empty">Atualizado em ${new Date(v.em).toLocaleString('pt-BR')}</span>` : ''}
         ${evChips(evsOf(I.id), true)}
         <label class="btn ghost sm up" for="f-${I.id}">Anexar Excel, Word ou PDF<input type="file" id="f-${I.id}" data-up="${I.id}" multiple accept=".xlsx,.xls,.xlsm,.csv,.docx,.doc,.pdf,.png,.jpg,.jpeg,.pptx"></label>
@@ -329,10 +331,43 @@ async function conectarPasta(nova) {
     if (nova || !dir) { if (!nova) dir = await idb(s => s.get('pasta')).catch(() => null); if (!dir || nova) dir = await window.showDirectoryPicker({ id: 'metas2026', mode: 'readwrite' }); }
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') { toast('Sem permissão para usar a pasta.', true); return; }
     idb(s => s.put(dir, 'pasta')).catch(() => {});
-    const n = await lerPasta(); toast('Pasta conectada: ' + dir.name + (n ? ' · ' + n + ' subpasta(s) criada(s)' : ''));
+    await lerPasta(); const rc = resumoCriacao(); toast('Pasta conectada: ' + dir.name + (rc ? ' · ' + rc : ''));
   } catch (e) { if (e.name !== 'AbortError') toast('Não foi possível conectar a pasta: ' + e.message, true); }
 }
-const VERSAO = 'v4 · 15/12/2026';
+const VERSAO = 'v5 · 15/12/2026';
+const MODELO_XLSX = 'Preencher - planilha mensal.xlsx', MODELO_DOCX = 'Preencher - justificativa.docx';
+let MANIF = null, criacao = null;
+async function manifesto() {
+  if (MANIF !== null) return MANIF;
+  try { const r = await fetch('modelos/manifesto.json', { cache: 'no-cache' }); MANIF = r.ok ? await r.json() : false; } catch { MANIF = false; }
+  return MANIF;
+}
+function resumoCriacao() {
+  if (!criacao) return '';
+  const p = [];
+  if (criacao.pastas) p.push(criacao.pastas + ' subpasta(s) criada(s)');
+  if (criacao.modelos) p.push(criacao.modelos + ' modelo(s) de Excel/Word colocado(s) nas subpastas');
+  return p.join(' · ');
+}
+async function lerPlanilha(file) {
+  if (!window.JSZip) return null;
+  const z = await JSZip.loadAsync(await file.arrayBuffer());
+  const xml = async n => { const f = z.file(n); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
+  const wbx = await xml('xl/workbook.xml'); if (!wbx) return null;
+  const sh = [...wbx.getElementsByTagName('sheet')].find(x => x.getAttribute('name') === 'Mensal'); if (!sh) return null;
+  const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+  const rels = await xml('xl/_rels/workbook.xml.rels');
+  const rel = rels && [...rels.getElementsByTagName('Relationship')].find(x => x.getAttribute('Id') === rid); if (!rel) return null;
+  const alvo = rel.getAttribute('Target'); const sx = await xml(alvo.startsWith('/') ? alvo.slice(1) : 'xl/' + alvo.replace(/^\.\//, '')); if (!sx) return null;
+  const cel = {};
+  for (const c of sx.getElementsByTagName('c')) {
+    const t = c.getAttribute('t'); if (t && t !== 'n') continue;
+    const v = c.getElementsByTagName('v')[0]; if (!v) continue;
+    const n = parseFloat(v.textContent); if (Number.isFinite(n)) cel[c.getAttribute('r')] = n;
+  }
+  let meses = 0; for (let r = 10; r <= 21; r++) if (cel['C' + r] != null) meses++;
+  return { res: cel.C24 ?? null, meses };
+}
 const GUIA = 'LEIA-ME - onde colocar cada arquivo.txt';
 function textoGuia() {
   const L = ['PLANO DE METAS 2026 - ONDE COLOCAR CADA ARQUIVO', 'Gerado pelo painel ' + VERSAO, '',
@@ -340,7 +375,12 @@ function textoGuia() {
     'na subpasta indicada abaixo. Um indicador usado por varios cargos tem uma pasta so:',
     'o arquivo colocado nela vale para todos esses cargos.', '',
     'Nao renomeie as subpastas: o painel encontra os arquivos pelo nome delas.',
-    'O arquivo dados-metas-2026.json guarda os resultados digitados no painel; nao apague.', ''];
+    'O arquivo dados-metas-2026.json guarda os resultados digitados no painel; nao apague.', '',
+    'Em cada subpasta ha dois modelos para preencher:',
+    '  ' + MODELO_XLSX + ': digite a meta e o realizado de cada mes nas celulas amarelas.',
+    '     A celula C24 (RESULTADO DO ANO) vai para o painel ao clicar em "Atualizar da pasta".',
+    '  ' + MODELO_DOCX + ': relatorio de evidencia da PLR com a justificativa de cada mes.',
+    'Mantenha o nome desses dois arquivos. Outros arquivos (PDF, prints) podem ser colocados junto.', ''];
   for (const c of CARGOS) {
     L.push('', '=== ' + c.nome + (c.pessoa ? ' (' + c.pessoa + ')' : '') + ' ===');
     for (const m of c.metas) {
@@ -369,12 +409,24 @@ function renderPastaProg() {
   el.innerHTML = barra('Subpastas com evidência', ev, N) + barra('Indicadores com resultado', res, N) + barra('Completos (resultado + evidência)', ok, N);
 }
 async function criarSubpastas() {
-  let novas = 0, k = 0;
+  let novas = 0, k = 0, modelos = 0, falhas = 0;
+  const man = await manifesto();
   for (const I of DATA.ind) {
-    progOp('Preparando subpastas', k++, DATA.ind.length);
-    const nome = pastaDe(I);
-    try { await dir.getDirectoryHandle(nome); } catch { await dir.getDirectoryHandle(nome, { create: true }); novas++; }
+    progOp('Preparando subpastas e modelos', k++, DATA.ind.length);
+    const nome = pastaDe(I); let sub;
+    try { sub = await dir.getDirectoryHandle(nome); } catch { sub = await dir.getDirectoryHandle(nome, { create: true }); novas++; }
+    if (!man || !man.arquivos?.[I.id]) continue;
+    for (const [arq, ext] of [[MODELO_XLSX, 'xlsx'], [MODELO_DOCX, 'docx']]) {
+      try { await sub.getFileHandle(arq); continue; } catch {}
+      try {
+        const r = await fetch(`modelos/${I.id}.${ext}?v=${man.versao}`); if (!r.ok) throw new Error(r.status);
+        const w = await (await sub.getFileHandle(arq, { create: true })).createWritable(); await w.write(await r.blob()); await w.close(); modelos++;
+      } catch { falhas++; }
+    }
   }
+  criacao = { pastas: novas, modelos };
+  if (!man) toast('Os modelos de Excel e Word só são criados quando o painel é aberto pelo site (não pelo arquivo salvo no computador).', true);
+  else if (falhas) toast(falhas + ' modelo(s) não puderam ser copiados. Clique em "Atualizar da pasta" para tentar de novo.', true);
   const txt = textoGuia(); let atual = null;
   try { atual = await (await (await dir.getFileHandle(GUIA)).getFile()).text(); } catch {}
   if (atual !== txt) { const w = await (await dir.getFileHandle(GUIA, { create: true })).createWritable(); await w.write(txt); await w.close(); }
@@ -383,7 +435,7 @@ async function criarSubpastas() {
 async function lerPasta() {
   let novas = 0;
   try { novas = await criarSubpastas(); } catch (e) { toast('Não foi possível criar as subpastas: ' + e.message, true); }
-  const evs = {}; let vals = {}; let lidas = 0;
+  const evs = {}, planilha = {}; let vals = {}; let lidas = 0;
   progOp('Lendo subpastas', 0, DATA.ind.length);
   for await (const [nome, hd] of dir.entries()) {
     if (hd.kind === 'file' && nome === 'dados-metas-2026.json') { try { vals = JSON.parse(await (await hd.getFile()).text()); } catch {} continue; }
@@ -393,15 +445,23 @@ async function lerPasta() {
     for await (const [fn, fh] of hd.entries()) {
       if (fh.kind !== 'file' || fn.startsWith('~$') || fn.startsWith('.')) continue;
       const f = await fh.getFile();
+      if (fn === MODELO_XLSX) {
+        let pl = null; try { pl = await lerPlanilha(f); } catch {}
+        if (!pl || (!pl.meses && pl.res == null)) continue;
+        if (pl.res != null) planilha[ind] = { ...pl, em: f.lastModified };
+      }
+      if (fn === MODELO_DOCX && MANIF && MANIF.arquivos?.[ind]?.docx === f.size) continue;
       (evs[ind] ||= []).push({ id: nome + '/' + fn, ind, nome: fn, size: f.size, em: f.lastModified, fh, pasta: hd });
     }
   }
   Object.values(evs).forEach(a => a.sort((p, q) => p.em - q.em));
+  for (const [i, v] of Object.entries(vals)) if (v && v.fonte === 'planilha' && !planilha[i]) { delete v.v; delete v.fonte; delete v.meses; }
+  for (const [i, pl] of Object.entries(planilha)) vals[i] = { ...(vals[i] || {}), v: pl.res, fonte: 'planilha', meses: pl.meses, em: pl.em };
   st.evs = evs; st.vals = vals; live = true;
   const n = Object.values(evs).reduce((s, a) => s + a.length, 0);
   setSync(true, 'Pasta: ' + dir.name + ' · ' + n + ' arquivo(s)');
   $('#banner').hidden = false;
-  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome (a pasta de cada meta aparece no detalhe do cargo, e o arquivo <i>${esc(GUIA)}</i> lista tudo). Arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button><div class="pp" id="pprog"></div>`;
+  $('#banner').innerHTML = `Salvando na pasta <b>${esc(dir.name)}</b>. Cada indicador tem uma subpasta com o próprio nome (a pasta de cada meta aparece no detalhe do cargo, e o arquivo <i>${esc(GUIA)}</i> lista tudo). Em cada subpasta há a planilha mensal e o Word de justificativa para preencher; o resultado do ano da planilha entra sozinho no painel. Arquivos colocados direto nessas subpastas também aparecem como anexos. <button class="btn sm" data-pasta="ler">Atualizar da pasta</button> <button class="btn sm ghost" data-pasta="nova">Trocar pasta</button><div class="pp" id="pprog"></div>`;
   keepFocus(render);
   return novas;
 }
@@ -409,7 +469,7 @@ async function gravarDados() { const fh = await dir.getFileHandle('dados-metas-2
 async function gravarArquivo(indId, f) { const sub = await dir.getDirectoryHandle(pastaDe(IND[indId]), { create: true }); const fh = await sub.getFileHandle(f.name, { create: true }); const w = await fh.createWritable(); await w.write(f); await w.close(); }
 function bannerPasta(msg) {
   $('#banner').hidden = false;
-  if (window.showDirectoryPicker) $('#banner').innerHTML = esc(msg) + ' <button class="btn sm" data-pasta="con">Conectar pasta</button> <span>Escolha a pasta onde ficarão os resultados e as evidências; ao conectar, o painel cria uma subpasta para cada indicador e um arquivo LEIA-ME dizendo onde colocar cada arquivo.</span>';
+  if (window.showDirectoryPicker) $('#banner').innerHTML = esc(msg) + ' <button class="btn sm" data-pasta="con">Conectar pasta</button> <span>Escolha a pasta onde ficarão os resultados e as evidências; ao conectar, o painel cria uma subpasta para cada indicador, com uma planilha mensal e um Word de justificativa para preencher, e um arquivo LEIA-ME dizendo onde colocar cada arquivo.</span>';
   else $('#banner').textContent = msg + ' Para salvar em uma pasta do computador, abra esta página no Chrome ou no Edge.';
 }
 function findEv(id) { for (const a of Object.values(st.evs)) { const e = a.find(x => x.id === id); if (e) return e; } }
@@ -484,7 +544,7 @@ async function boot() {
   if (!window.claude?.use) {
     setSync(false, 'Nenhuma pasta conectada');
     bannerPasta('Os resultados e as evidências ficam salvos em uma pasta do seu computador.');
-    try { const d = await idb(s => s.get('pasta')); if (d && (await d.queryPermission({ mode: 'readwrite' })) === 'granted') { dir = d; const n = await lerPasta(); if (n) toast(n + ' subpasta(s) criada(s) em ' + d.name); } else if (d) { dir = d; $('#banner').innerHTML = 'Última pasta usada: <b>' + esc(d.name) + '</b>. <button class="btn sm" data-pasta="con">Reconectar pasta</button> <button class="btn sm ghost" data-pasta="nova">Escolher outra</button>'; } } catch {}
+    try { const d = await idb(s => s.get('pasta')); if (d && (await d.queryPermission({ mode: 'readwrite' })) === 'granted') { dir = d; await lerPasta(); const rc = resumoCriacao(); if (rc) toast(rc + ' em ' + d.name); } else if (d) { dir = d; $('#banner').innerHTML = 'Última pasta usada: <b>' + esc(d.name) + '</b>. <button class="btn sm" data-pasta="con">Reconectar pasta</button> <button class="btn sm ghost" data-pasta="nova">Escolher outra</button>'; } } catch {}
     return;
   }
   const timer = setTimeout(() => { if (!live) setSync(false, 'Sem resposta do banco de dados'); }, 10000);
