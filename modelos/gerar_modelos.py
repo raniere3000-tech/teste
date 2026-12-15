@@ -26,7 +26,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "modelos"
-VERSAO_MODELO = "2"
+VERSAO_MODELO = "3"
 
 # paleta Águas do Rio
 MARINHO, AZUL, AZUL_CLARO, TINT, ZEBRA, LINHA = "1A2740", "394D73", "49668C", "E7F0F6", "F7FAFC", "DBE4EC"
@@ -62,7 +62,8 @@ def nf(v):
 # ---------------- Excel ----------------
 # O painel troca as marcas {{...}} e os números-sentinela por indicador:
 #   987654321 = alvo, 111111 = sentido (1 ou -1), 222222 = cálculo do ano (1 soma, 2 média, 3 máximo),
-#   555555 = escala (1 nenhuma, 2 R$ MM: valor em reais vira milhões, 3 %: fração 0,778 vira 77,8),
+#   555555 = escala (1 nenhuma, 2 R$ MM: valor em reais vira milhões, 3 %: fração 0,778 vira 77,8,
+#            4 reais: a planilha trabalha em R$ e valor digitado em milhões, abaixo de 1.000, vira reais),
 #   G4 = versão deste modelo (o painel troca planilhas vazias de versão mais antiga),
 #   333333 / 444444 = alvo e peso da linha-modelo da aba "Cargos e metas" (linha 2, copiada por cargo).
 def gerar_xlsx(destino):
@@ -76,7 +77,7 @@ def gerar_xlsx(destino):
     cab = PatternFill("solid", fgColor=MARINHO)
     ed = PatternFill("solid", fgColor=EDITAVEL)
     branco = Font(name="Calibri", bold=True, color="FFFFFF")
-    nfmt = "#,##0.00#"
+    nfmt = "[>=1000]#,##0.00;[<=-1000]-#,##0.00;#,##0.00#"
     agg = "CHOOSE($G$2,SUM({r}),AVERAGE({r}),MAX({r}))"
 
     ws.merge_cells("A1:F1")
@@ -100,7 +101,8 @@ def gerar_xlsx(destino):
     ws["G1"], ws["G2"], ws["G3"], ws["G4"] = 111111, 222222, 555555, int(VERSAO_MODELO)
     ws.column_dimensions["G"].hidden = True
     ws.column_dimensions["H"].hidden = True
-    conv = 'CHOOSE($G$3,{c},IF(ABS({c})>=1000,{c}/1000000,{c}),IF(AND({c}<>0,ABS({c})<=1.5,$B$6>=10),{c}*100,{c}))'
+    conv = ('CHOOSE($G$3,{c},IF(ABS({c})>=1000,{c}/1000000,{c}),IF(AND({c}<>0,ABS({c})<=1.5,$B$6>=10),{c}*100,{c}),'
+            'IF(AND({c}<>0,ABS({c})<1000),{c}*1000000,{c}))')
 
     for j, h in enumerate(["Mês", "Meta do mês", "Realizado", "Realizado na unidade da meta ({{UN}})", "% de atingimento", "Fonte / observação"], start=1):
         c = ws.cell(9, j, h)
