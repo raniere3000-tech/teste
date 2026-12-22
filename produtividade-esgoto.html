@@ -172,7 +172,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v33-20261222";
+const VERSAO_SITE = "v34-20261222";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv|txt)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -219,7 +219,7 @@ function RG() {
 // recalcula executada / implantação / classe de faturamento / engenharia com as regras efetivas
 function aplicaRegras(os, base) {
   const R = RG(), st = new Set(R.status.map(norm)), vi = new Set([...R.visita, ...R.status].map(norm)), im = norm(R.impl), pad = norm(R.pad), nao = new Set(R.engNao.map(norm));
-  for (const r of os) { r.v = vi.has(norm(r.s)); r.e = st.has(norm(r.s)); r.i = r.e && (r.ad !== undefined ? norm(r.ad).includes(im) : r.i); }
+  for (const r of os) { r.v = vi.has(norm(r.s)); r.e = r._e0 = st.has(norm(r.s)); r.i = r.e && (r.ad !== undefined ? norm(r.ad).includes(im) : r.i); }
   for (const b of base.values()) {
     if (b.fr !== undefined) b.f = !norm(b.fr) ? "SEM" : norm(b.fr).includes(pad) ? "PAD" : "IND";
     if (b.engv !== undefined) b.eng = !nao.has(norm(b.engv));
@@ -545,20 +545,30 @@ function execPainel(comSemMat = false) {
 // por que a Exec. do grupo difere do que aparece em Logradouros
 function notaDif(g) {
   const d = difLog(g); if (!d.sem.length && !d.fora.length) return `<p style="font-size:12px;color:#475569;margin:8px 0 0">✔ Exec. + Till + Til = ${num(d.tot)}, igual ao que aparece em Logradouros (matrícula repetida já conta 1 vez).</p>`;
+  if (true) { const L2 = (A, t) => A.map((r) => ({ ...linhaOS(r), sit: `${t} · ${r._e0 ? r.s : ""} · OS ${r.id || ""} · ${dataBR(r.d)} · ${r.r}` }));
+    const c2 = (A, t) => { const id = "c" + (nClique++); CLIQUES.set(id, () => abreLateral(GN[g] + " · retiradas da Exec. · " + t, L2(A, t))); return `<a class="lk" data-c="${id}" style="cursor:pointer;text-decoration:underline dotted">${num(A.length)} ${t}</a>`; };
+    return `<p style="font-size:12px;color:#475569;margin:8px 0 0">✔ Exec. + Till + Til = ${num(d.tot)}, igual a Logradouros. Retiradas da Exec. (contam só como visita): ${[d.sem.length ? c2(d.sem, "sem matrícula") : "", d.fora.length ? c2(d.fora, "fora da base de ligações") : ""].filter(Boolean).join(" e ")}.</p>`; }
   const L = (A, t) => A.map((r) => ({ ...linhaOS(r), sit: `${t} · OS ${r.id || ""} · ${dataBR(r.d)} · ${r.r}` }));
   const c = (A, t) => { const id = "c" + (nClique++); CLIQUES.set(id, () => abreLateral(GN[g] + " · " + t, L(A, t))); return `<a class="lk" data-c="${id}" style="cursor:pointer;text-decoration:underline dotted">${num(A.length)} ${t}</a>`; };
   return `<p style="font-size:12px;color:#9a3412;margin:8px 0 0">⚠ Exec. + Till + Til = ${num(d.tot)}; em Logradouros aparecem ${num(d.ok)}. Diferença: ${[d.sem.length ? c(d.sem, "sem matrícula") : "", d.fora.length ? c(d.fora, "com matrícula fora da base de ligações") : ""].filter(Boolean).join(" e ")}. Clique para ver.</p>`;
 }
 function difLog(g) {
-  const E = execPainel(true).filter((r) => grupo(r.r) === g), base = new Set(baseFiltrada().map((b) => b.m));
-  const sem = E.filter((r) => !r.m), fora = E.filter((r) => r.m && !base.has(r.m));
-  return { tot: E.length, sem, fora, ok: E.length - sem.length - fora.length };
+  const E = execPainel(true).filter((r) => grupo(r.r) === g), X = FORA.filter((r) => grupo(r.r) === g);
+  return { tot: E.length, sem: X.filter((r) => !r.m), fora: X.filter((r) => r.m), ok: E.length };
 }
 // matrícula executada mais de uma vez (no período/filtros): conta só 1 vez.
 // Fica a OS da Engenharia; depois Exec. > Till comp. > Til exist.; depois a mais antiga. As outras saem de visitas e exec.
 let REPET = [];
+let FORA = [];
 function marcaRepetidas() {
-  for (const r of [...D.os, ...(D.tc || [])]) r._rep = false;
+  // executada sem matrícula ou com matrícula fora da base de ligações: sai da Exec. (continua como visita)
+  const base = new Set(baseFiltrada().map((b) => b.m)); FORA = [];
+  for (const r of [...D.os, ...(D.tc || [])]) {
+    r._rep = false; if (r._e0 === undefined) r._e0 = r.e; r.e = r._e0;
+    if (r.e && (!r.m || !base.has(r.m))) { r.e = false; r._fb = true; } else r._fb = false;
+  }
+  const brutasFB = [...osBrutas().filter((r) => r._fb), ...(D.tc || []).filter((r) => r._fb && (!F.mes.size || F.mes.has(r.mes)) && (!F.dia.size || F.dia.has(r.d)) && cidOk(r.c || r.B?.c) && tipoOk(r.B?.f))];
+  FORA = brutasFB.filter((r) => grupo(r.r) !== "nc" || F.nc);
   const ord = (r) => [grupo(r.r) === "eng" ? 0 : grupo(r.r) === "srv" ? 1 : 2, r.te ? 2 : r.tc ? 1 : 0, r.d || "9999", r.id || ""];
   const cmp = (a, b) => { const x = ord(a), y = ord(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
   const E = [...osBrutas().filter((r) => r.e), ...tcBrutos()].filter((r) => r.m && (grupo(r.r) !== "nc" || F.nc)).sort(cmp);
