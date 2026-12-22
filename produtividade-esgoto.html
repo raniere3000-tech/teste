@@ -172,7 +172,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v32-20261222";
+const VERSAO_SITE = "v33-20261222";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv|txt)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -539,8 +539,20 @@ function porGrupo(L, TC = []) {
 }
 const resumo = (L, TCall = []) => { const TC = TCall.filter((r) => !r.te), TE = TCall.filter((r) => r.te); const ex = L.filter((r) => r.e), im = ex.filter((r) => r.i); const dias = new Set(L.map((r) => r.d).filter(Boolean)).size, eqDias = new Set(L.filter((r) => r.d).map((r) => r.r + "|" + r.d)).size; return { dias, eqDias, vis: L.length, ex: ex.length, im: im.length, ind: im.filter((r) => r.B?.f === "IND").length, pad: im.filter((r) => r.B?.f === "PAD").length, tc: TC.length, tcL: TC, te: TE.length, teL: TE, prod: (L.length + TC.length) ? (ex.length + TC.length) / (L.length + TC.length) : 0, exL: ex, imL: im }; };
 // executadas exatamente como na aba Produtividade (mesmos filtros e grupos): OS Finalizada + Till comp. + Til exist.
-function execPainel() {
-  return [...osFiltradas().filter((r) => r.e), ...tcFiltrados()].filter((r) => r.m && (grupo(r.r) !== "nc" || F.nc));
+function execPainel(comSemMat = false) {
+  return [...osFiltradas().filter((r) => r.e), ...tcFiltrados()].filter((r) => (comSemMat || r.m) && (grupo(r.r) !== "nc" || F.nc));
+}
+// por que a Exec. do grupo difere do que aparece em Logradouros
+function notaDif(g) {
+  const d = difLog(g); if (!d.sem.length && !d.fora.length) return `<p style="font-size:12px;color:#475569;margin:8px 0 0">✔ Exec. + Till + Til = ${num(d.tot)}, igual ao que aparece em Logradouros (matrícula repetida já conta 1 vez).</p>`;
+  const L = (A, t) => A.map((r) => ({ ...linhaOS(r), sit: `${t} · OS ${r.id || ""} · ${dataBR(r.d)} · ${r.r}` }));
+  const c = (A, t) => { const id = "c" + (nClique++); CLIQUES.set(id, () => abreLateral(GN[g] + " · " + t, L(A, t))); return `<a class="lk" data-c="${id}" style="cursor:pointer;text-decoration:underline dotted">${num(A.length)} ${t}</a>`; };
+  return `<p style="font-size:12px;color:#9a3412;margin:8px 0 0">⚠ Exec. + Till + Til = ${num(d.tot)}; em Logradouros aparecem ${num(d.ok)}. Diferença: ${[d.sem.length ? c(d.sem, "sem matrícula") : "", d.fora.length ? c(d.fora, "com matrícula fora da base de ligações") : ""].filter(Boolean).join(" e ")}. Clique para ver.</p>`;
+}
+function difLog(g) {
+  const E = execPainel(true).filter((r) => grupo(r.r) === g), base = new Set(baseFiltrada().map((b) => b.m));
+  const sem = E.filter((r) => !r.m), fora = E.filter((r) => r.m && !base.has(r.m));
+  return { tot: E.length, sem, fora, ok: E.length - sem.length - fora.length };
 }
 // matrícula executada mais de uma vez (no período/filtros): conta só 1 vez.
 // Fica a OS da Engenharia; depois Exec. > Till comp. > Til exist.; depois a mais antiga. As outras saem de visitas e exec.
@@ -570,16 +582,16 @@ function situacaoRuas() {
 function conciliacao() {
   const E = execPainel(), base = new Set(baseFiltrada().map((b) => b.m));
   const lin = (g) => {
-    const A = E.filter((r) => grupo(r.r) === g); if (!A.length) return "";
-    const ex = A.filter((r) => !r.tc && !r.te), tc = A.filter((r) => r.tc), te = A.filter((r) => r.te);
+    const SM = execPainel(true).filter((r) => !r.m && grupo(r.r) === g), A = E.filter((r) => grupo(r.r) === g); if (!A.length && !SM.length) return "";
+    const AS = [...A, ...SM], ex = AS.filter((r) => !r.tc && !r.te), tc = AS.filter((r) => r.tc), te = AS.filter((r) => r.te);
     // matrícula de Serviços que também foi executada pela Engenharia conta na Engenharia
     const eng = new Set(E.filter((r) => grupo(r.r) === "eng").map((r) => r.m));
     const mats = [...new Set(A.map((r) => r.m))], na = mats.filter((m) => base.has(m) && (g === "eng" || !eng.has(m)));
     const fora = mats.filter((m) => !base.has(m)), outro = g !== "eng" ? mats.filter((m) => base.has(m) && eng.has(m)) : [];
     const RP = REPET.filter((r) => grupo(r.r) === g), rep = RP.length, L = (ms, sit) => ms.map((m) => { const r = A.find((x) => x.m === m); return { ...linhaOS(r), sit: sit + " · " + r.r }; });
-    return `<tr><td>${GN[g]}</td>${lk(ex.length, GN[g] + " · exec.", () => ex.map(linhaOS))}${lk(tc.length, GN[g] + " · till comp.", () => tc.map(linhaOS))}${lk(te.length, GN[g] + " · til exist.", () => te.map(linhaOS))}<td class="n"><b>${num(A.length)}</b></td>${lk(rep, GN[g] + " · matrícula repetida (não contada)", () => RP.map((r) => ({ ...linhaOS(r), sit: `Repetida · ${r.s} · ${dataBR(r.d)} · ${r.r} — contada na OS ${r._repDe.id || ""} (${r._repDe.r}, ${dataBR(r._repDe.d)})` })))}${lk(fora.length, GN[g] + " · matrícula fora da base", () => L(fora, "Não está na base (ou fora do filtro Cidade/Tipo)"))}${lk(outro.length, GN[g] + " · contada na Engenharia", () => L(outro, "Também executada pela Engenharia"))}${lk(na.length, GN[g] + " · feitas em Logradouros", () => L(na, "Feita"))}</tr>`;
+    return `<tr><td>${GN[g]}</td>${lk(ex.length, GN[g] + " · exec.", () => ex.map(linhaOS))}${lk(tc.length, GN[g] + " · till comp.", () => tc.map(linhaOS))}${lk(te.length, GN[g] + " · til exist.", () => te.map(linhaOS))}<td class="n"><b>${num(A.length + SM.length)}</b></td>${lk(SM.length, GN[g] + " · OS sem matrícula", () => SM.map((r) => ({ ...linhaOS(r), sit: `Sem matrícula · OS ${r.id || ""} · ${dataBR(r.d)} · ${r.r}` })))}${lk(rep, GN[g] + " · matrícula repetida (não contada)", () => RP.map((r) => ({ ...linhaOS(r), sit: `Repetida · ${r.s} · ${dataBR(r.d)} · ${r.r} — contada na OS ${r._repDe.id || ""} (${r._repDe.r}, ${dataBR(r._repDe.d)})` })))}${lk(fora.length, GN[g] + " · matrícula fora da base", () => L(fora, "Não está na base (ou fora do filtro Cidade/Tipo)"))}${lk(outro.length, GN[g] + " · contada na Engenharia", () => L(outro, "Também executada pela Engenharia"))}${lk(na.length, GN[g] + " · feitas em Logradouros", () => L(na, "Feita"))}</tr>`;
   };
-  return `<div class="card"><div class="card-h"><h2>Conferência com a aba Produtividade</h2>${help("Executadas = Exec. + Till comp. + Til exist. da aba Produtividade, com os mesmos filtros. Em Logradouros cada matrícula conta uma vez e só se estiver na base de ligações. Matrícula repetida = mesma matrícula executada mais de uma vez: conta só 1 vez (fica a da Engenharia, depois a mais antiga) e já sai da aba Produtividade. Por isso: Executadas − fora da base − contadas na Engenharia = Feitas em Logradouros (colunas Eng. (OS) e Serviços).")}</div><div class="tw"><table><thead><tr><th>Grupo</th><th class="n">Exec.</th><th class="n">Till comp.</th><th class="n">Til exist.</th><th class="n">Executadas</th><th class="n" title="já retiradas da aba Produtividade">Repetidas (retiradas)</th><th class="n">Fora da base</th><th class="n">Contada na Eng.</th><th class="n">Feitas em Logradouros</th></tr></thead><tbody>${lin("eng")}${lin("srv")}${lin("nc")}</tbody></table></div></div>`;
+  return `<div class="card"><div class="card-h"><h2>Conferência com a aba Produtividade</h2>${help("Executadas = Exec. + Till comp. + Til exist. da aba Produtividade, com os mesmos filtros. Em Logradouros cada matrícula conta uma vez e só se estiver na base de ligações. Matrícula repetida = mesma matrícula executada mais de uma vez: conta só 1 vez (fica a da Engenharia, depois a mais antiga) e já sai da aba Produtividade. Por isso: Executadas − sem matrícula − fora da base − contadas na Engenharia = Feitas em Logradouros (colunas Eng. (OS) e Serviços).")}</div><div class="tw"><table><thead><tr><th>Grupo</th><th class="n">Exec.</th><th class="n">Till comp.</th><th class="n">Til exist.</th><th class="n">Executadas</th><th class="n">Sem matrícula</th><th class="n" title="já retiradas da aba Produtividade">Repetidas (retiradas)</th><th class="n">Fora da base</th><th class="n">Contada na Eng.</th><th class="n">Feitas em Logradouros</th></tr></thead><tbody>${lin("eng")}${lin("srv")}${lin("nc")}</tbody></table></div></div>`;
 }
 
 /* ================= desenho ================= */
@@ -631,7 +643,7 @@ function cardGrupo(g, o) {
   const T = resumo(o.L, o.tc);
   const lin = (nome, R, tot) => `<tr class="${tot ? "tot" : ""}"><td>${esc(nome)}</td>${lk(R.vis, `${nome} · visitas`, () => (tot ? o.L : o.rec.get(nome).L).map(linhaOS))}${lk(R.ex, `${nome} · executadas`, () => R.exL.map(linhaOS))}${lk(R.tc, `${nome} · till compartilhado`, () => R.tcL.map(linhaOS))}${lk(R.te, `${nome} · til existente`, () => R.teL.map(linhaOS))}<td class="n" title="${num(tot ? R.eqDias : R.dias)} ${tot ? "equipe-dia" : "dia(s) trabalhado(s)"}">${num(R.ex / (tot ? R.eqDias : R.dias))}</td><td class="n ${R.prod < meta ? "low" : ""}">${pct(R.prod)}</td><td><div class="bar ${R.prod < meta ? "alerta" : ""}"><i style="width:${Math.min(100, R.prod * 100)}%"></i></div></td></tr>`;
   return `<div class="card">${tit}<div class="kpis" style="margin-bottom:10px">${kpi("Equipes ativas", num(ativos))}${kpi("Efetividade", pct(T.prod), "(exec. + till) ÷ (visitas + till)", T.prod < meta)}${kpi("Produtividade", num(T.ex / ativos))}${kpi("Dias trabalhados", num(T.dias), num(T.eqDias) + " equipe-dia")}${kpi("Exec./equipe-dia", num(T.ex / T.eqDias))}${kpi("Till compartilhado", num(T.tc))}${kpi("Til existente", num(T.te))}</div>
-  <div class="tw"><table><thead><tr><th>Recurso</th><th class="n">Visitas</th><th class="n">Exec.</th><th class="n" title="Till compartilhado">Till comp.</th><th class="n" title="Til existente (aba TIL EXISTENTE)">Til exist.</th><th class="n" title="Executadas ÷ dias trabalhados">Exec./dia</th><th class="n" title="(Exec. + Till) ÷ (Visitas + Till)">Efet.</th><th></th></tr></thead><tbody>${recs.map((x) => lin(x.nome, x.R)).join("")}${lin("Total", T, true)}</tbody></table></div></div>`;
+  <div class="tw"><table><thead><tr><th>Recurso</th><th class="n">Visitas</th><th class="n">Exec.</th><th class="n" title="Till compartilhado">Till comp.</th><th class="n" title="Til existente (aba TIL EXISTENTE)">Til exist.</th><th class="n" title="Executadas ÷ dias trabalhados">Exec./dia</th><th class="n" title="(Exec. + Till) ÷ (Visitas + Till)">Efet.</th><th></th></tr></thead><tbody>${recs.map((x) => lin(x.nome, x.R)).join("")}${lin("Total", T, true)}</tbody></table></div>${notaDif(g)}</div>`;
 }
 let GRAF = "mes";                                   // "mes" | "dia"
 const SEM = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
