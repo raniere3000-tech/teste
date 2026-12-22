@@ -172,7 +172,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v30-20261214";
+const VERSAO_SITE = "v31-20261222";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv|txt)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -536,18 +536,37 @@ function porGrupo(L, TC = []) {
   return G;
 }
 const resumo = (L, TCall = []) => { const TC = TCall.filter((r) => !r.te), TE = TCall.filter((r) => r.te); const ex = L.filter((r) => r.e), im = ex.filter((r) => r.i); const dias = new Set(L.map((r) => r.d).filter(Boolean)).size, eqDias = new Set(L.filter((r) => r.d).map((r) => r.r + "|" + r.d)).size; return { dias, eqDias, vis: L.length, ex: ex.length, im: im.length, ind: im.filter((r) => r.B?.f === "IND").length, pad: im.filter((r) => r.B?.f === "PAD").length, tc: TC.length, tcL: TC, te: TE.length, teL: TE, prod: (L.length + TC.length) ? (ex.length + TC.length) / (L.length + TC.length) : 0, exL: ex, imL: im }; };
+// executadas exatamente como na aba Produtividade (mesmos filtros e grupos): OS Finalizada + Till comp. + Til exist.
+function execPainel() {
+  return [...osFiltradas().filter((r) => r.e), ...tcFiltrados()].filter((r) => r.m && (grupo(r.r) !== "nc" || F.nc));
+}
 function situacaoRuas() {
-  // matrícula feita = engenharia marcada na base OU OS executada com implantação (todo o período)
+  // matrícula feita = executada no painel (mesma regra/filtros da aba Produtividade); Engenharia vence Serviços
   const feito = new Map();
-  for (const r of [...D.os, ...(D.tc || [])]) if (r.e && (r.i || r.tc || r.te) && r.m) { const g = grupo(r.r); if (!feito.has(r.m) || g === "eng") feito.set(r.m, g === "eng" ? "eng" : "srv"); }
+  for (const r of execPainel()) { const g = grupo(r.r); if (!feito.has(r.m) || g === "eng") feito.set(r.m, g === "eng" ? "eng" : "srv"); }
   const R = new Map();
   for (const b of baseFiltrada()) {
     const k = b.rua + "|" + (b.c || ""); const o = R.get(k) || { rua: b.rua, bairro: b.b, cid: b.c, L: [], ind: 0, pad: 0, engB: [], engO: [], srv: [], falta: [] };
     o.L.push(b); if (b.f === "IND") o.ind++; if (b.f === "PAD") o.pad++;
-    if (b.eng) o.engB.push(b); else if (feito.get(b.m) === "eng") o.engO.push(b); else if (feito.has(b.m)) o.srv.push(b); else o.falta.push(b);
+    if (feito.get(b.m) === "eng") o.engO.push(b); else if (feito.has(b.m)) o.srv.push(b); else if (b.eng) o.engB.push(b); else o.falta.push(b);
     R.set(k, o);
   }
   return [...R.values()].map((o) => ({ ...o, tot: o.L.length, feitas: o.engB.length + o.engO.length + o.srv.length, faltaInd: o.falta.filter((b) => b.f === "IND").length })).sort((a, b) => b.falta.length - a.falta.length);
+}
+// confere os números da aba Produtividade com os da aba Logradouros
+function conciliacao() {
+  const E = execPainel(), base = new Set(baseFiltrada().map((b) => b.m));
+  const lin = (g) => {
+    const A = E.filter((r) => grupo(r.r) === g); if (!A.length) return "";
+    const ex = A.filter((r) => !r.tc && !r.te), tc = A.filter((r) => r.tc), te = A.filter((r) => r.te);
+    // matrícula de Serviços que também foi executada pela Engenharia conta na Engenharia
+    const eng = new Set(E.filter((r) => grupo(r.r) === "eng").map((r) => r.m));
+    const mats = [...new Set(A.map((r) => r.m))], na = mats.filter((m) => base.has(m) && (g === "eng" || !eng.has(m)));
+    const fora = mats.filter((m) => !base.has(m)), outro = g !== "eng" ? mats.filter((m) => base.has(m) && eng.has(m)) : [];
+    const rep = A.length - mats.length, L = (ms, sit) => ms.map((m) => { const r = A.find((x) => x.m === m); return { ...linhaOS(r), sit: sit + " · " + r.r }; });
+    return `<tr><td>${GN[g]}</td>${lk(ex.length, GN[g] + " · exec.", () => ex.map(linhaOS))}${lk(tc.length, GN[g] + " · till comp.", () => tc.map(linhaOS))}${lk(te.length, GN[g] + " · til exist.", () => te.map(linhaOS))}<td class="n"><b>${num(A.length)}</b></td><td class="n" title="mesma matrícula executada mais de uma vez">${num(rep)}</td>${lk(fora.length, GN[g] + " · matrícula fora da base", () => L(fora, "Não está na base (ou fora do filtro Cidade/Tipo)"))}${lk(outro.length, GN[g] + " · contada na Engenharia", () => L(outro, "Também executada pela Engenharia"))}${lk(na.length, GN[g] + " · feitas em Logradouros", () => L(na, "Feita"))}</tr>`;
+  };
+  return `<div class="card"><div class="card-h"><h2>Conferência com a aba Produtividade</h2>${help("Executadas = Exec. + Till comp. + Til exist. da aba Produtividade, com os mesmos filtros. Em Logradouros cada matrícula conta uma vez e só se estiver na base de ligações. Por isso: Executadas − repetidas − fora da base − contadas na Engenharia = Feitas em Logradouros (colunas Eng. (OS) e Serviços).")}</div><div class="tw"><table><thead><tr><th>Grupo</th><th class="n">Exec.</th><th class="n">Till comp.</th><th class="n">Til exist.</th><th class="n">Executadas</th><th class="n">Matrícula repetida</th><th class="n">Fora da base</th><th class="n">Contada na Eng.</th><th class="n">Feitas em Logradouros</th></tr></thead><tbody>${lin("eng")}${lin("srv")}${lin("nc")}</tbody></table></div></div>`;
 }
 
 /* ================= desenho ================= */
@@ -655,8 +674,8 @@ document.addEventListener("mousemove", (e) => {
 let BUSCA_RUA = "";
 function abaRuas() {
   const R = situacaoRuas(); const t = R.reduce((s, r) => (s.tot += r.tot, s.f += r.feitas, s.fa += r.falta.length, s.fi += r.faltaInd, s.c += r.falta.length === 0 ? 1 : 0, s), { tot: 0, f: 0, fa: 0, fi: 0, c: 0 });
-  let h = `<div class="kpis">${kpi("Logradouros", num(R.length))}${kpi("Ligações na base", num(t.tot))}${kpi("Feitas", num(t.f))}${kpi("Faltam", num(t.fa), "", t.fa > 0)}${kpi("% concluído", pct(t.f / t.tot))}${kpi("Ruas concluídas", num(t.c))}${kpi("Previsão fat. indireto", num(t.fi), "faltam e só pagam água")}</div>`;
-  h += `<div class="card"><div class="card-h"><h2>Execução por logradouro</h2>${help("Cruza a Matrícula das OS com o NUM_LIGACAO da base. Feita = coluna Engenharia execução preenchida na base, ou OS executada com implantação de ligação (todo o período, sem o filtro de mês). Fat. indireto = TIPO_FATURAMENTO só água (ligação nova gera receita de esgoto). Padronização = já fatura água e esgoto. Clique num número para ver os clientes. Clique no título de uma coluna para ordenar (1º clique: maior → menor; 2º: menor → maior).")}<div class="dir"><input class="busca" id="bRua" placeholder="Buscar logradouro…" value="${esc(BUSCA_RUA)}"><button class="btn" data-m2="csv-ruas">⬇ CSV</button></div></div>
+  let h = `<div class="kpis">${kpi("Logradouros", num(R.length))}${kpi("Ligações na base", num(t.tot))}${kpi("Feitas", num(t.f))}${kpi("Faltam", num(t.fa), "", t.fa > 0)}${kpi("% concluído", pct(t.f / t.tot))}${kpi("Ruas concluídas", num(t.c))}${kpi("Previsão fat. indireto", num(t.fi), "faltam e só pagam água")}</div>` + conciliacao();
+  h += `<div class="card"><div class="card-h"><h2>Execução por logradouro</h2>${help("Cruza a Matrícula das OS com o NUM_LIGACAO da base. Feita = matrícula executada na aba Produtividade (Exec. Finalizada + Till comp. + Til exist., com os mesmos filtros de Mês/Data/Cidade/Tipo): Eng. (OS) = executada por equipe de Engenharia, Serviços = por equipe de Serviços. Eng. (base) = sem OS no período, mas com Engenharia execução preenchida na base. Fat. indireto = TIPO_FATURAMENTO só água (ligação nova gera receita de esgoto). Padronização = já fatura água e esgoto. Clique num número para ver os clientes. Clique no título de uma coluna para ordenar (1º clique: maior → menor; 2º: menor → maior).")}<div class="dir"><input class="busca" id="bRua" placeholder="Buscar logradouro…" value="${esc(BUSCA_RUA)}"><button class="btn" data-m2="csv-ruas">⬇ CSV</button></div></div>
   <div class="tw" style="max-height:600px"><table id="tRuas"><thead><tr><th>Logradouro</th><th>Bairro</th><th>Cidade</th><th class="n">Ligações</th><th class="n">Fat. ind.</th><th class="n">Padron.</th><th class="n">Eng. (base)</th><th class="n">Eng. (OS)</th><th class="n">Serviços</th><th class="n">Feitas</th><th class="n">Faltam</th><th class="n">Faltam fat. ind.</th><th>% concluído</th></tr></thead><tbody>
   ${R.map((r) => { const p = r.tot ? r.feitas / r.tot : 0; const n = r.rua; return `<tr data-rua="${esc(norm(r.rua))}"><td>${esc(r.rua)}</td><td>${esc(r.bairro)}</td><td>${esc(r.cid)}</td>${lk(r.tot, n + " · ligações", () => r.L.map((b) => linhaBase(b, b.sit)))}${lk(r.ind, n + " · fat. indireto", () => r.L.filter((b) => b.f === "IND").map((b) => linhaBase(b, b.sit)))}${lk(r.pad, n + " · padronização", () => r.L.filter((b) => b.f === "PAD").map((b) => linhaBase(b, b.sit)))}${lk(r.engB.length, n + " · engenharia (base)", () => r.engB.map((b) => linhaBase(b, "Engenharia (base)")))}${lk(r.engO.length, n + " · engenharia (OS)", () => r.engO.map((b) => linhaBase(b, "Engenharia (OS)")))}${lk(r.srv.length, n + " · serviços", () => r.srv.map((b) => linhaBase(b, "Serviços (OS)")))}${lk(r.feitas, n + " · feitas", () => [...r.engB, ...r.engO, ...r.srv].map((b) => linhaBase(b, "Feita")))}${r.falta.length ? lk(r.falta.length, n + " · faltam", () => r.falta.map((b) => linhaBase(b, "Falta"))).replace('class="n lk"', 'class="n lk low"') : `<td class="n ok">-</td>`}${lk(r.faltaInd, n + " · faltam (fat. indireto)", () => r.falta.filter((b) => b.f === "IND").map((b) => linhaBase(b, "Falta")))}<td><div class="bar"><i style="width:${Math.min(100, p * 100)}%"></i></div> ${pct(p)}</td></tr>`; }).join("")}
   </tbody><tfoot><tr class="tot"><td>Total</td><td></td><td></td>${totRuas(R)}<td>${pct(t.f / t.tot)}</td></tr></tfoot></table></div></div>`;
