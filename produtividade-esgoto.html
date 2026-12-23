@@ -172,7 +172,7 @@ ul.av{margin:0;padding-left:18px}ul.av li{margin:4px 0}
 <div class="toast" id="toast"></div>
 
 <script>
-const VERSAO_SITE = "v36-20261223";
+const VERSAO_SITE = "v37-20261223";
 const BASE = "b1";                       // aumente quando mudar o código de leitura (invalida o cache)
 const EXT = /\.(xlsx|xlsm|xls|csv|txt)$/i;
 document.getElementById("selo").textContent = VERSAO_SITE.split("-")[0];
@@ -492,7 +492,7 @@ function ligExec() {
   for (const r of [...osFiltradas().filter((r) => r.e), ...tcFiltrados()]) { if (!r.m || (grupo(r.r) === "nc" && !F.nc)) continue; if (!m.has(r.m)) m.set(r.m, r); }
   const social = (r) => /SOCIAL/i.test([r.B?.sub, r.B?.cat, ...(D.fat.get(r.m) || []).map((f) => f.cat)].join(" "));
   // nenhuma ligação sai da conta: Executadas = Faturadas + Não faturadas + Padron. + Social
-  return [...m.values()].map((r) => { const F_ = D.fat.get(r.m) || [], man = JA_FAT.has(r.m) && !F_.length, ok = F_.length > 0 || man;
+  return [...m.values()].map((r) => { const F_ = D.fat.get(r.m) || [], man = false, ok = F_.length > 0;
     const st = ok ? "fat" : FATOP.pad && r.B?.f === "PAD" ? "pad" : FATOP.soc && social(r) ? "soc" : "nao";
     return { r, F: F_, man, ok, st, val: F_.reduce((s, x) => s + x.val, 0) }; });
 }
@@ -504,13 +504,13 @@ function csvFat(L) {
 }
 function abaFat() {
   const nArq = (D.arquivos || []).filter((a) => a.tipo === "fat").length;
-  if (!nArq && !JA_FAT.size) return caixaJaFat() +  `<div class="card vazio"><b>Nenhum arquivo de faturamento lido</b>Coloque na pasta a planilha com as colunas <b>N. da Ligacao</b> e <b>Rubrica</b> (Nome Cliente, Categoria, Valor Parcela, Referencia de Leitura, Data de Vencimento, Situacao Ligacao…) e clique em Atualizar. Qualquer nome de arquivo serve.</div>`;
+  if (!nArq) return  `<div class="card vazio"><b>Nenhum arquivo de faturamento lido</b>Coloque na pasta a planilha com as colunas <b>N. da Ligacao</b> e <b>Rubrica</b> (Nome Cliente, Categoria, Valor Parcela, Referencia de Leitura, Data de Vencimento, Situacao Ligacao…) e clique em Atualizar. Qualquer nome de arquivo serve.</div>`;
   const L = ligExec(), ok = L.filter((x) => x.ok), no = L.filter((x) => x.st === "nao"), pad = L.filter((x) => x.st === "pad"), soc = L.filter((x) => x.st === "soc"), val = ok.reduce((s, x) => s + x.val, 0);
   FATL = L; const nMan = L.filter((x) => x.man).length;
   const pc = (ok.length + no.length) ? ok.length / (ok.length + no.length) : 0;
   const lg = {}; for (const r of situacaoRuas()) for (const k of ["engO", "srv"]) lg[k] = (lg[k] || 0) + r[k].length;
   const eqLog = (g) => g === "eng" ? lg.engO || 0 : g === "srv" ? lg.srv || 0 : null;
-  let h = `<div class="card" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:22px;flex-wrap:wrap;align-items:center"><b>Separar em coluna própria (não entram em "Não faturadas"):</b><label><input type="checkbox" data-fatop="pad" ${FATOP.pad ? "checked" : ""}> Padronização (Padron.) — não serão faturadas</label><label><input type="checkbox" data-fatop="soc" ${FATOP.soc ? "checked" : ""}> Categoria Social</label></div>${caixaJaFat()}<div class="kpis">${kpi("Ligações executadas", num(L.length), "igual a Logradouros (Eng. (OS) + Serviços)")}${kpi("Já faturadas", num(ok.length), pct(pc) + " das faturáveis" + (nMan ? ` · ${num(nMan)} informadas por você` : ""))}${kpi("Não faturadas", num(no.length), "faltam faturar", no.length > 0)}${FATOP.pad ? kpi("Padronização", num(pad.length), "não fatura") : ""}${FATOP.soc ? kpi("Social", num(soc.length), "categoria social") : ""}${kpi("Valor faturado", moeda(val), "soma de Valor Parcela")}</div>`;
+  let h = `<div class="card" style="padding:10px 14px;margin-bottom:10px;display:flex;gap:22px;flex-wrap:wrap;align-items:center"><b>Separar em coluna própria (não entram em "Não faturadas"):</b><label><input type="checkbox" data-fatop="pad" ${FATOP.pad ? "checked" : ""}> Padronização (Padron.) — não serão faturadas</label><label><input type="checkbox" data-fatop="soc" ${FATOP.soc ? "checked" : ""}> Categoria Social</label></div><div class="kpis">${kpi("Ligações executadas", num(L.length), "igual a Logradouros (Eng. (OS) + Serviços)")}${kpi("Já faturadas", num(ok.length), pct(pc) + " das faturáveis")}${kpi("Não faturadas", num(no.length), "faltam faturar", no.length > 0)}${FATOP.pad ? kpi("Padronização", num(pad.length), "não fatura") : ""}${FATOP.soc ? kpi("Social", num(soc.length), "categoria social") : ""}${kpi("Valor faturado", moeda(val), "soma de Valor Parcela")}</div>`;
   const G = {};
   for (const x of L) { const g = grupo(x.r.r), k = g + "|" + x.r.r; const o = G[k] ||= { g, rec: x.r.r, L: [] }; o.L.push(x); }
   const linha = (nome, gn, A, tot, g) => { const a = A.filter((x) => x.ok), b = A.filter((x) => x.st === "nao"), pa = A.filter((x) => x.st === "pad"), so = A.filter((x) => x.st === "soc"), p = (a.length + b.length) ? a.length / (a.length + b.length) : 0, el = g ? eqLog(g) : null;
@@ -521,18 +521,7 @@ function abaFat() {
   h += `<div class="card"><div class="card-h"><h2>Não faturadas (${num(no.length)})</h2></div><div class="tw"><table><thead><tr><th>Matrícula</th><th>Cliente</th><th>Recurso</th><th>Tipo</th><th>Data exec.</th><th>Logradouro</th><th>Bairro</th><th>SIT_LIG</th></tr></thead><tbody>${no.slice(0, 2000).map((x) => `<tr><td>${esc(x.r.m)}</td><td>${esc(x.r.B?.cl || x.r.cl || "")}</td><td>${esc(x.r.r)}</td><td>${tipoLig(x.r)}</td><td>${dataBR(x.r.d)}</td><td>${esc(x.r.B?.rua || x.r.en || "")}</td><td>${esc(x.r.B?.b || x.r.b || "")}</td><td>${esc(x.r.B?.sit || "")}</td></tr>`).join("") || '<tr><td colspan="8">Todas as ligações executadas já foram faturadas.</td></tr>'}</tbody></table></div></div>`;
   return h;
 }
-// matrículas que o usuário informa como já faturadas (fica salvo neste navegador)
-let JA_FAT = new Set();
-try { JA_FAT = new Set(JSON.parse(localStorage.getItem("jaFaturadas") || "[]")); } catch (e) {}
-function caixaJaFat() {
-  return `<details class="card" style="padding:10px 14px;margin-bottom:10px" ${JA_FAT.size ? "" : "open"}><summary style="cursor:pointer"><b>Matrículas que já faturei</b> — ${num(JA_FAT.size) === "-" ? "nenhuma informada" : num(JA_FAT.size) + " informada(s)"}${help("Cole as matrículas que você já faturou (uma por linha, ou separadas por vírgula/espaço; pode colar uma coluna do Excel). Elas contam como faturadas mesmo que não estejam no arquivo de faturamento. Fica salvo neste navegador.")}</summary>
-  <textarea id="jaFatTxt" rows="5" style="width:100%;margin-top:8px;font-family:inherit" placeholder="103487104&#10;103487105">${esc([...JA_FAT].join("\n"))}</textarea>
-  <div style="display:flex;gap:8px;margin-top:6px"><button class="btn pri" id="jaFatSalva">Salvar</button><button class="btn" id="jaFatLimpa">Limpar</button></div></details>`;
-}
-document.addEventListener("click", (e) => {
-  if (e.target.id === "jaFatSalva") { JA_FAT = new Set(($("jaFatTxt").value.match(/\d+/g) || []).map((x) => x.replace(/^0+/, "")).filter(Boolean)); try { localStorage.setItem("jaFaturadas", JSON.stringify([...JA_FAT])); } catch (er) {} toast(`${num(JA_FAT.size)} matrícula(s) salvas como já faturadas.`); desenha(); }
-  if (e.target.id === "jaFatLimpa") { JA_FAT = new Set(); try { localStorage.removeItem("jaFaturadas"); } catch (er) {} desenha(); }
-});
+try { localStorage.removeItem("jaFaturadas"); } catch (e) {}
 let FATL = [], FATREM = { pad: 0, soc: 0 }, FATOP = { pad: true, soc: true };
 try { Object.assign(FATOP, JSON.parse(localStorage.getItem("fatOp") || "{}")); } catch (e) {}
 document.addEventListener("change", (e) => { const k = e.target.dataset?.fatop; if (!k) return; FATOP[k] = e.target.checked; try { localStorage.setItem("fatOp", JSON.stringify(FATOP)); } catch (er) {} desenha(); });
